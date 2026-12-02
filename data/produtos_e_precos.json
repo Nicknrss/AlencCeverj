@@ -9247,6 +9247,22 @@
         "embalagem_comercio": 51,
         "unidade_comercio": 8.5
       }
+    },
+    {
+      "codigo": "0689",
+      "nome": "aaaaaaaaaaaa",
+      "categoria": "Cachaça",
+      "embalagem": {
+        "tipo": "Fardo",
+        "quantidade": 12
+      },
+      "ativo": true,
+      "precos": {
+        "unidade": 1111,
+        "embalagem": null,
+        "embalagem_comercio": null,
+        "unidade_comercio": null
+      }
     }
   ]
 }
