@@ -1,0 +1,66 @@
+# Gera o instalador do programa (Orcamentos-Setup-X.Y.Z.exe).
+#
+# Quando roda:
+#   - quando um Release é publicado (aba Releases → Draft a new release → tag v0.1.0 → Publish).
+#     O .exe é anexado nesse Release, e a versão do programa = número da tag (v0.2.0 → 0.2.0);
+#   - na mão (aba Actions → "Gerar instalador (.exe)" → Run workflow), só para testar:
+#     o .exe fica em "Artifacts" no fim da página da execução, sem criar Release.
+#
+# O catálogo da pasta data/ no momento do Release vai embutido no instalador
+# (para a 1ª vez que o programa abrir sem internet). Depois, ele se atualiza sozinho pelo GitHub.
+
+name: Gerar instalador (.exe)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: programa
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: programa/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes
+        run: npm test
+
+      - name: Versão do programa = nome da tag
+        if: github.event_name == 'release'
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - name: Gerar o .exe
+        run: npm run dist
+
+      # latest.yml e .blockmap: é por eles que os programas instalados descobrem a versão nova
+      # e baixam só o que mudou (atualização automática, atualizacao.js)
+      - name: Anexar o .exe ao Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/*.exe.blockmap dist/latest.yml --clobber
+
+      - name: Guardar o .exe (rodada manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: programa/dist/*.exe
+          retention-days: 7

@@ -19,9 +19,7 @@ on:
     branches: [main]
     paths:
       - "data/produtos_e_precos.json"
-      - "programa/catalogo.js"
-      - "programa/sincronizacao.js"
-      - "programa/orcamentos.js"
+      - "programa/*.js"
       - "programa/testes/**"
       - "ferramentas/conferir-catalogo.js"
       - ".github/workflows/conferir-catalogo.yml"
