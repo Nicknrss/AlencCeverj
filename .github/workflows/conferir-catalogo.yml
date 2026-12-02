@@ -1,0 +1,68 @@
+# Confere o catálogo de produtos e preços (data/produtos_e_precos.json).
+#
+# Quando roda:
+#   - toda vez que alguém muda o catálogo (push na main);
+#   - de 6 em 6 horas (schedule), para garantir que a versão publicada está sempre conferida;
+#   - na mão, pela aba Actions → "Conferir catálogo" → Run workflow.
+#
+# O que faz:
+#   1. roda os testes do programa (regras do catálogo, sincronização e orçamentos);
+#   2. confere o catálogo e recalcula a "unidade_comercio" (fardo comércio ÷ quantidade);
+#   3. se o catálogo mudou, atualiza o data/versao.json e faz o commit.
+# Os programas só baixam preços novos quando o data/versao.json muda. Então, se o catálogo
+# tiver erro, este workflow falha (o GitHub manda e-mail), e os programas continuam com a última versão boa.
+
+name: Conferir catálogo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/produtos_e_precos.json"
+      - "programa/catalogo.js"
+      - "programa/sincronizacao.js"
+      - "programa/orcamentos.js"
+      - "programa/testes/**"
+      - "ferramentas/conferir-catalogo.js"
+      - ".github/workflows/conferir-catalogo.yml"
+  schedule:
+    - cron: "17 */6 * * *"   # minuto 17, de 6 em 6 horas (horário UTC = 3 horas a mais que Brasília)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# duas conferências nunca rodam ao mesmo tempo (uma esperaria a outra)
+concurrency:
+  group: conferir-catalogo
+  cancel-in-progress: false
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Testes do programa
+        working-directory: programa
+        run: node --test "testes/*.test.js"
+
+      - name: Conferir catálogo e atualizar a versão
+        run: node ferramentas/conferir-catalogo.js --corrigir
+
+      - name: Salvar no repositório (se mudou)
+        run: |
+          if git diff --quiet -- data; then
+            echo "Catálogo já conferido, nada para salvar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git commit -m "Catálogo conferido: atualiza data/versao.json"
+          git push
