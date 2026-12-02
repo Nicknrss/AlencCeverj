@@ -9247,6 +9247,19 @@
         "embalagem_comercio": 51,
         "unidade_comercio": 8.5
       }
+    },
+    {
+      "codigo": "0689",
+      "nome": "vinnho su mae",
+      "categoria": "Vinho",
+      "embalagem": null,
+      "ativo": true,
+      "precos": {
+        "unidade": 12,
+        "embalagem": null,
+        "embalagem_comercio": null,
+        "unidade_comercio": null
+      }
     }
   ]
 }
