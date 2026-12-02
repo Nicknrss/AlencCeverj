@@ -1,0 +1,16 @@
+{
+  "name": "alencceverj-orcamentos",
+  "productName": "Orçamentos",
+  "version": "0.1.0",
+  "description": "Programa de orçamentos da loja: lê produtos e preços do GitHub e funciona sem internet com a última cópia.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"testes/*.test.js\"",
+    "conferir": "node ../ferramentas/conferir-catalogo.js"
+  },
+  "devDependencies": {
+    "electron": "45.3.4"
+  }
+}

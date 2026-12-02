@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'">
+  <title>Orçamentos</title>
+  <link rel="icon" href="icones/icone-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-tela="consulta">
+
+  <header class="barra">
+    <div class="barra-interna">
+      <div class="marca">
+        <img class="marca-icone" src="icones/icone-192.png" alt="">
+        <span class="marca-nome">Orçamentos</span>
+      </div>
+
+      <button id="estado-catalogo" class="estado-catalogo" data-situacao="iniciando" title="Clique para conferir os preços no GitHub agora">
+        <span class="estado-ponto" aria-hidden="true"></span>
+        <span id="estado-texto">Carregando preços…</span>
+      </button>
+
+      <nav class="nav" aria-label="Seções">
+        <button data-tela="consulta" class="ativa">
+          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span>Consulta</span>
+        </button>
+        <button data-tela="orcamento" class="so-celular">
+          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+          <span>Orçamento</span>
+          <span id="contador" class="contador" hidden>0</span>
+        </button>
+        <button data-tela="historico">
+          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Histórico</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="conteudo">
+
+    <!-- ===== CONSULTA + ORÇAMENTO (lado a lado) ===== -->
+    <section id="tela-consulta" class="tela">
+      <div class="coluna-principal">
+        <div class="busca">
+          <svg class="icone busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="campo-busca" class="busca-campo" type="text"
+                 placeholder="Digite o nome ou o código do produto"
+                 autocomplete="off" spellcheck="false"
+                 role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugestoes-busca">
+          <kbd class="busca-atalho dica-teclado">/</kbd>
+          <ul id="sugestoes-busca" class="sugestoes" role="listbox" hidden></ul>
+        </div>
+        <div id="detalhe" class="detalhe"></div>
+      </div>
+
+      <aside class="painel-orcamento" aria-label="Orçamento">
+        <div class="painel-cabecalho">
+          <h2>Orçamento</h2>
+          <span id="resumo-itens" class="etiqueta">0 itens</span>
+          <button id="botao-limpar" class="botao-texto">Limpar</button>
+        </div>
+        <div id="itens-orcamento" class="itens"></div>
+        <div class="painel-rodape">
+          <input id="cliente" class="campo" type="text" maxlength="100" placeholder="Cliente (opcional)">
+          <textarea id="observacao" class="campo" maxlength="500" rows="2" placeholder="Observação (opcional)"></textarea>
+          <div class="total">
+            <span>Total</span>
+            <strong id="total-orcamento">R$ 0,00</strong>
+          </div>
+          <button id="botao-gerar" class="botao botao-principal botao-largo">Gerar orçamento em PDF</button>
+          <div id="resultado-orcamento"></div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ===== HISTÓRICO ===== -->
+    <section id="tela-historico" class="tela">
+      <div class="largura-media">
+        <div class="titulo-tela">
+          <h1>Histórico</h1>
+          <p>Orçamentos feitos neste computador.</p>
+        </div>
+
+        <div class="cartao">
+          <div class="cartao-titulo">Orçamentos</div>
+          <div class="tabela-rolagem">
+            <table class="tabela">
+              <thead><tr><th>Nº</th><th>Data</th><th>Cliente</th><th class="num">Itens</th><th class="num">Total</th><th></th></tr></thead>
+              <tbody id="tabela-orcamentos"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="cartao">
+          <div class="cartao-titulo">Preços</div>
+          <div class="cartao-acoes">
+            <span id="historico-versao" class="fraco"></span>
+            <button id="botao-historico-precos" class="botao-link">Ver alterações de preço no GitHub</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="aviso" class="aviso" role="status" hidden></div>
+</body>
+</html>
