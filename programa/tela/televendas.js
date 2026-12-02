@@ -1,0 +1,311 @@
+"use strict";
+
+// Aba Televendas: pedido por telefone/WhatsApp com entrega.
+//
+// Formulário: cliente, telefone, endereço, itens (busca ou lista colada), pagamento (Pix, dinheiro
+// com troco, cartão), taxa de entrega e observação. "Emitir pedido" salva (com quem atendeu) e imprime
+// DUAS vias: a COMANDA DE ENTREGA (vai com o entregador) e a NOTA DO CLIENTE (com Pix, se for Pix).
+// Ao lado: os pedidos de hoje, com a situação da entrega (em separação → saiu → entregue / cancelado).
+//
+// O pedido em andamento fica guardado neste computador (se o programa fechar, ele volta).
+
+const CHAVE_TELEVENDA = "televenda-em-andamento";
+const PEDIDO_VAZIO = () => ({
+  cliente: "", telefone: "", endereco: "", numero: "", bairro: "", complemento: "", referencia: "",
+  pagamento: "pix", trocoPara: "", taxa: "", observacao: "", itens: [],   // itens: [{ codigo, modalidade, quantidade }]
+});
+
+let televenda = carregarTelevenda();
+let buscaTelevendas = null;
+
+function carregarTelevenda() {
+  try {
+    return { ...PEDIDO_VAZIO(), ...(JSON.parse(localStorage.getItem(CHAVE_TELEVENDA)) || {}) };
+  } catch {
+    return PEDIDO_VAZIO();
+  }
+}
+
+function guardarTelevenda() {
+  try { localStorage.setItem(CHAVE_TELEVENDA, JSON.stringify(televenda)); } catch { /* sem armazenamento: tudo bem */ }
+  const contador = document.getElementById("contador-televendas");
+  contador.hidden = televenda.itens.length === 0;
+  contador.textContent = televenda.itens.length;
+}
+
+// produto do catálogo (formato da tela) a partir do código
+function produtoDaTela(codigo) {
+  return catalogo.find((p) => p.codigo === codigo) || null;
+}
+
+function totaisDaTelevenda() {
+  let subtotal = 0;
+  for (const item of televenda.itens) {
+    const produto = produtoDaTela(item.codigo);
+    const preco = produto && precoDe(produto, item.modalidade);
+    if (preco && preco.valor_centavos !== null) subtotal += preco.valor_centavos * item.quantidade;
+  }
+  let taxa = 0;
+  try { taxa = Math.round((lerReais(televenda.taxa) || 0) * 100); } catch { taxa = 0; }
+  return { subtotal, taxa, total: subtotal + taxa };
+}
+
+// ---------- itens ----------
+
+function adicionarItemTelevenda(produto, modalidade = null, quantidade = 1) {
+  const escolhida = modalidade || LeitorLista.escolherModalidade(produto, { embalagem: null, comercio: false }, "EMBALAGEM");
+  if (!escolhida) { aviso(`${produto.nome} está sem preço.`, true); return; }
+  const existente = televenda.itens.find((i) => i.codigo === produto.codigo && i.modalidade === escolhida);
+  if (existente) existente.quantidade = Math.min(existente.quantidade + quantidade, 10000);
+  else televenda.itens.push({ codigo: produto.codigo, modalidade: escolhida, quantidade });
+  guardarTelevenda();
+  desenharItensTelevenda();
+  // foca a quantidade do item que acabou de entrar
+  const indice = televenda.itens.findIndex((i) => i.codigo === produto.codigo && i.modalidade === escolhida);
+  const campo = document.querySelectorAll("#televenda-itens .campo-qtd")[indice];
+  if (campo) { campo.focus(); campo.select(); }
+}
+
+// itens vindos do "Colar lista"
+function adicionarItensDaLista(itens) {
+  for (const { produto, modalidade, quantidade } of itens) {
+    const existente = televenda.itens.find((i) => i.codigo === produto.codigo && i.modalidade === modalidade);
+    if (existente) existente.quantidade += quantidade;
+    else televenda.itens.push({ codigo: produto.codigo, modalidade, quantidade });
+  }
+  guardarTelevenda();
+  desenharItensTelevenda();
+  mostrarTela("televendas");
+}
+
+function desenharItensTelevenda() {
+  const corpo = document.getElementById("televenda-itens");
+  if (!corpo) return;
+  if (televenda.itens.length === 0) {
+    corpo.replaceChildren(el("tr", { class: "tabela-vazia" }, el("td", { colSpan: 5 }, "Busque um produto acima ou cole a lista do cliente.")));
+  } else {
+    substituir(corpo, televenda.itens.map((item, indice) => {
+      const produto = produtoDaTela(item.codigo);
+      if (!produto) {
+        return el("tr", { class: "situacao-nao-achou" },
+          el("td", { colSpan: 4 }, `${item.codigo} — saiu do catálogo`),
+          el("td", {}, el("button", { type: "button", class: "botao-icone perigo", onclick: () => tirarItem(indice) }, icone("lixeira"))));
+      }
+      const preco = precoDe(produto, item.modalidade);
+      const modalidades = produto.precos.filter((p) => !p.oculto && p.valor_centavos !== null);
+      const selecao = el("select", { class: "campo" },
+        modalidades.map((p) => el("option", { value: p.modalidade, selected: p.modalidade === item.modalidade }, `${p.nome} · ${formatarReais(p.valor_centavos)}`)));
+      selecao.addEventListener("change", () => { item.modalidade = selecao.value; guardarTelevenda(); desenharItensTelevenda(); });
+      const qtd = el("input", { class: "campo campo-qtd", type: "text", inputMode: "numeric", value: item.quantidade });
+      qtd.addEventListener("change", () => {
+        const n = Number(qtd.value.replace(/\D/g, ""));
+        item.quantidade = Math.min(Math.max(1, n || 1), 10000);
+        guardarTelevenda();
+        desenharItensTelevenda();
+      });
+      qtd.addEventListener("keydown", (e) => { if (e.key === "Enter") { qtd.blur(); buscaTelevendas.focar(); } });
+      return el("tr", {},
+        el("td", { class: "nome-produto" }, produto.nome, el("small", {}, produto.codigo)),
+        el("td", {}, selecao),
+        el("td", {}, qtd),
+        el("td", { class: "num" }, el("strong", {}, formatarReais(preco ? preco.valor_centavos * item.quantidade : 0))),
+        el("td", {}, el("button", { type: "button", class: "botao-icone perigo", title: "Tirar", onclick: () => tirarItem(indice) }, icone("lixeira"))));
+    }));
+  }
+  desenharTotaisTelevenda();
+}
+
+function tirarItem(indice) {
+  televenda.itens.splice(indice, 1);
+  guardarTelevenda();
+  desenharItensTelevenda();
+}
+
+function desenharTotaisTelevenda() {
+  const caixa = document.getElementById("televenda-totais");
+  if (!caixa) return;
+  const { subtotal, taxa, total } = totaisDaTelevenda();
+  let troco = null;
+  if (televenda.pagamento === "dinheiro") {
+    try {
+      const para = Math.round((lerReais(televenda.trocoPara) || 0) * 100);
+      if (para) troco = para - total;
+    } catch { troco = null; }
+  }
+  substituir(caixa,
+    el("div", { class: "conta" }, el("span", {}, `Produtos (${plural(televenda.itens.length, "item", "itens")})`), el("span", {}, formatarReais(subtotal))),
+    taxa ? el("div", { class: "conta" }, el("span", {}, "Taxa de entrega"), el("span", {}, formatarReais(taxa))) : null,
+    el("div", { class: "total" }, el("span", {}, "Total"), el("strong", {}, formatarReais(total))),
+    troco !== null ? el("div", { class: `conta ${troco < 0 ? "erro-texto" : "desconto"}` },
+      el("span", {}, troco < 0 ? "Troco: valor menor que o total!" : "Levar de troco"), el("span", {}, formatarReais(Math.abs(troco)))) : null);
+  document.getElementById("botao-emitir").disabled = televenda.itens.length === 0;
+}
+
+// ---------- formulário ----------
+
+function campoTelevenda(chave, props = {}) {
+  const campo = el(props.multilinha ? "textarea" : "input", {
+    class: `campo${props.dinheiro ? " campo-dinheiro" : ""}`, type: props.multilinha ? undefined : "text", value: televenda[chave], autocomplete: "off",
+    maxLength: props.maximo || 150, placeholder: props.placeholder || "", rows: props.multilinha ? 2 : undefined,
+    inputMode: props.dinheiro ? "decimal" : (props.telefone ? "tel" : undefined),
+  });
+  campo.addEventListener("input", () => {
+    televenda[chave] = campo.value;
+    guardarTelevenda();
+    if (props.dinheiro) desenharTotaisTelevenda();
+  });
+  return campo;
+}
+
+function abrirTelaTelevendas() {
+  const raiz = document.getElementById("televenda-formulario");
+  if (!raiz.dataset.montado) montarFormularioTelevenda(raiz);
+  desenharItensTelevenda();
+  carregarPedidosDoDia().catch((erro) => aviso(erroDoPrograma(erro), true));
+}
+
+function montarFormularioTelevenda(raiz) {
+  raiz.dataset.montado = "1";
+  const trocoCampo = campoTelevenda("trocoPara", { dinheiro: true, maximo: 12, placeholder: "Ex.: 100,00" });
+  const trocoRotulo = rotulo("Troco para (R$)", trocoCampo, { classe: "c2", dica: "Deixe vazio se não precisa de troco." });
+  const atualizarTroco = () => { trocoRotulo.hidden = televenda.pagamento !== "dinheiro"; desenharTotaisTelevenda(); };
+
+  const campoBusca = el("input", { class: "campo busca-televenda", type: "text", autocomplete: "off", spellcheck: false, placeholder: "Buscar produto: nome, código ou código de barras", role: "combobox" });
+  const sugestoes = el("ul", { id: "sugestoes-televenda", class: "sugestoes", role: "listbox", hidden: true });
+  buscaTelevendas = criarBusca(campoBusca, sugestoes, (produto) => { buscaTelevendas.limpar(); adicionarItemTelevenda(produto); });
+
+  substituir(raiz,
+    el("section", { class: "cartao" },
+      el("div", { class: "cartao-titulo" }, icone("etiqueta"), "Cliente e entrega"),
+      el("div", { class: "cartao-corpo" },
+        el("div", { class: "grade" },
+          rotulo("Nome do cliente", campoTelevenda("cliente", { maximo: 100 }), { classe: "c4", obrigatorio: true }),
+          rotulo("Telefone", campoTelevenda("telefone", { maximo: 30, telefone: true, placeholder: "(61) 9 0000-0000" }), { classe: "c2" }),
+          rotulo("Endereço", campoTelevenda("endereco", { placeholder: "Rua / quadra / conjunto" }), { classe: "c4", obrigatorio: true }),
+          rotulo("Número", campoTelevenda("numero", { maximo: 20 }), { classe: "c2" }),
+          rotulo("Bairro", campoTelevenda("bairro", { maximo: 60 }), { classe: "c2" }),
+          rotulo("Complemento", campoTelevenda("complemento", { maximo: 100, placeholder: "Casa, apto, bloco…" }), { classe: "c4" }),
+          rotulo("Ponto de referência", campoTelevenda("referencia"), { classe: "c6" })))),
+    el("section", { class: "cartao" },
+      el("div", { class: "cartao-titulo" }, icone("documento"), "Itens do pedido",
+        el("div", { class: "acoes" },
+          el("button", { type: "button", class: "botao botao-secundario", onclick: () => abrirLista(adicionarItensDaLista) }, "Colar lista"))),
+      el("div", { class: "cartao-corpo" },
+        el("div", { class: "busca" }, campoBusca, sugestoes),
+        el("div", { class: "tabela-rolagem" },
+          el("table", { class: "tabela tabela-lista" },
+            el("thead", {}, el("tr", {}, el("th", {}, "Produto"), el("th", {}, "Modalidade"), el("th", {}, "Qtd"), el("th", { class: "num" }, "Subtotal"), el("th", {}))),
+            el("tbody", { id: "televenda-itens" }))))),
+    el("section", { class: "cartao" },
+      el("div", { class: "cartao-titulo" }, icone("etiqueta"), "Pagamento"),
+      el("div", { class: "cartao-corpo" },
+        el("div", { class: "grade" },
+          el("div", { class: "rotulo c4" }, el("span", {}, "Forma de pagamento"),
+            segmentado([{ valor: "pix", texto: "Pix" }, { valor: "dinheiro", texto: "Dinheiro" }, { valor: "cartao", texto: "Cartão" }],
+              televenda.pagamento, (v) => { televenda.pagamento = v; guardarTelevenda(); atualizarTroco(); })),
+          rotulo("Taxa de entrega (R$)", campoTelevenda("taxa", { dinheiro: true, maximo: 10, placeholder: "0,00" }), { classe: "c2" }),
+          trocoRotulo,
+          rotulo("Observação", campoTelevenda("observacao", { multilinha: true, maximo: 500, placeholder: "Ex.: bem gelada, entregar depois das 18h" }), { classe: "c4" })),
+        el("div", { id: "televenda-totais", class: "contas televenda-totais" }),
+        el("button", { id: "botao-emitir", type: "button", class: "botao botao-principal botao-largo botao-grande", onclick: emitirPedido },
+          icone("impressora"), "Emitir pedido e imprimir (comanda + nota)"))),
+  );
+  atualizarTroco();
+}
+
+function limparTelevenda() {
+  televenda = PEDIDO_VAZIO();
+  guardarTelevenda();
+  const raiz = document.getElementById("televenda-formulario");
+  delete raiz.dataset.montado;
+  abrirTelaTelevendas();
+}
+
+async function pedirParaLimparTelevenda() {
+  if (televenda.itens.length || televenda.cliente) {
+    const ok = await confirmarAcao({ titulo: "Limpar o pedido?", descricao: "Os dados do cliente e os itens deste pedido serão apagados.", botao: "Limpar", perigo: true });
+    if (!ok) return;
+  }
+  limparTelevenda();
+}
+
+// ---------- emitir ----------
+
+async function emitirPedido() {
+  const botao = document.getElementById("botao-emitir");
+  botao.disabled = true;
+  try {
+    if (!televenda.cliente.trim()) throw new Error("Digite o nome do cliente.");
+    if (!televenda.endereco.trim()) throw new Error("Digite o endereço de entrega.");
+    if (televenda.itens.length === 0) throw new Error("O pedido está sem itens.");
+    if (!(await garantirOperador())) return;
+    const pedido = await window.loja.criarOrcamento({
+      tipo: "televenda",
+      itens: televenda.itens,
+      observacao: televenda.observacao,
+      entrega: {
+        cliente: televenda.cliente, telefone: televenda.telefone, endereco: televenda.endereco, numero: televenda.numero,
+        bairro: televenda.bairro, complemento: televenda.complemento, referencia: televenda.referencia,
+        pagamento: televenda.pagamento, trocoPara: lerReais(televenda.trocoPara), taxa: lerReais(televenda.taxa),
+      },
+    });
+    limparTelevenda();
+    try {
+      const resultado = await window.loja.imprimir(pedido.id);
+      aviso(`Pedido nº ${pedido.id} emitido${resultado.termica ? ": comanda e nota impressas" : ""}.`);
+    } catch (erro) {
+      aviso(`Pedido nº ${pedido.id} salvo, mas não imprimiu: ${erroDoPrograma(erro)}`, true);
+    }
+    carregarPedidosDoDia();
+  } catch (erro) {
+    aviso(erroDoPrograma(erro), true);
+  } finally {
+    botao.disabled = televenda.itens.length === 0;
+  }
+}
+
+// ---------- pedidos de hoje ----------
+
+const SITUACOES_TELEVENDA = {
+  aberto: ["alerta", "Em separação"], saiu: ["destaque", "Saiu para entrega"], entregue: ["ok", "Entregue"], cancelado: ["perigo", "Cancelado"],
+};
+
+async function carregarPedidosDoDia() {
+  const caixa = document.getElementById("lista-pedidos");
+  const hoje = new Date().toDateString();
+  const filtro = document.getElementById("filtro-pedidos").value;
+  const pedidos = (await window.loja.listarOrcamentos())
+    .filter((o) => o.tipo === "televenda" && new Date(o.criado_em).toDateString() === hoje)
+    .filter((o) => filtro === "todos" || o.situacao === "aberto" || o.situacao === "saiu");
+  if (pedidos.length === 0) {
+    caixa.replaceChildren(el("p", { class: "fraco vazio-pedidos" }, filtro === "todos" ? "Nenhum pedido hoje." : "Nenhum pedido em aberto."));
+    return;
+  }
+  substituir(caixa, pedidos.map((p) => {
+    const [cor, texto] = SITUACOES_TELEVENDA[p.situacao] || ["", p.situacao];
+    const mudar = (situacao, rotuloBotao) => el("button", {
+      type: "button", class: "botao-link",
+      onclick: async () => {
+        try {
+          await window.loja.mudarSituacao(p.id, situacao);
+          carregarPedidosDoDia();
+        } catch (erro) { aviso(erroDoPrograma(erro), true); }
+      },
+    }, rotuloBotao);
+    return el("article", { class: `pedido situacao-${p.situacao}` },
+      el("div", { class: "pedido-topo" },
+        el("strong", {}, `#${p.id} · ${formatarHora(p.criado_em)}`),
+        el("span", { class: `etiqueta ${cor}` }, texto)),
+      el("div", { class: "pedido-cliente" }, p.cliente),
+      el("div", { class: "fraco pequeno" }, [p.entrega.endereco, p.entrega.numero].filter(Boolean).join(", ") + (p.entrega.bairro ? ` — ${p.entrega.bairro}` : "")),
+      el("div", { class: "pedido-linha" },
+        el("span", {}, `${plural(p.itens.length, "item", "itens")} · ${{ pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão" }[p.entrega.pagamento]}`),
+        el("strong", {}, formatarReais(p.total_centavos))),
+      el("div", { class: "pedido-acoes" },
+        p.situacao === "aberto" ? mudar("saiu", "Saiu para entrega") : null,
+        p.situacao === "saiu" ? mudar("entregue", "Entregue") : null,
+        p.situacao === "aberto" || p.situacao === "saiu" ? mudar("cancelado", "Cancelar") : null,
+        botaoImprimir(p.id, "botao-link", "Reimprimir"),
+        botaoPdf(p.id, "botao-link", "PDF")));
+  }));
+}

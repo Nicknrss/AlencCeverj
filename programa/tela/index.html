@@ -7,104 +7,217 @@
   <title>Orçamentos</title>
   <link rel="icon" href="icones/icone-192.png">
   <link rel="stylesheet" href="style.css">
-  <script src="app.js" defer></script>
+  <!-- a ordem importa: base → consulta → lista → produtos → televendas → configurações → início -->
+  <script src="base.js" defer></script>
+  <script src="consulta.js" defer></script>
+  <script src="lista-leitor.js" defer></script>
+  <script src="lista.js" defer></script>
+  <script src="produtos.js" defer></script>
+  <script src="televendas.js" defer></script>
+  <script src="configuracoes.js" defer></script>
+  <script src="inicio.js" defer></script>
 </head>
 <body data-tela="consulta">
 
-  <header class="barra">
-    <div class="barra-interna">
-      <div class="marca">
-        <img class="marca-icone" src="icones/icone-192.png" alt="">
+  <!-- ===== barra lateral (recolhível) ===== -->
+  <aside class="lateral">
+    <div class="marca">
+      <img class="marca-icone" src="icones/icone-192.png" alt="">
+      <div class="so-aberta">
         <span class="marca-nome">Orçamentos</span>
+        <span id="marca-loja" class="marca-loja"></span>
       </div>
+      <button id="botao-recolher" class="botao-icone botao-recolher" type="button" title="Recolher a barra lateral (Ctrl+B)" aria-label="Recolher a barra lateral">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></svg>
+      </button>
+    </div>
 
+    <nav class="nav" aria-label="Seções">
+      <button data-tela="consulta" class="ativa" title="Consulta (balcão)">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <span class="so-aberta">Consulta</span>
+        <span id="contador" class="contador" hidden>0</span>
+      </button>
+      <button data-tela="televendas" title="Televendas (entrega)">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
+        <span class="so-aberta">Televendas</span>
+        <span id="contador-televendas" class="contador" hidden>0</span>
+      </button>
+      <button data-tela="produtos" title="Produtos">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+        <span class="so-aberta">Produtos</span>
+        <span id="contador-pendentes" class="contador contador-alerta" hidden title="Alterações não salvas">0</span>
+      </button>
+      <button data-tela="historico" title="Histórico">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span class="so-aberta">Histórico</span>
+      </button>
+      <button data-tela="configuracoes" title="Configurações">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        <span class="so-aberta">Configurações</span>
+        <span id="ponto-atualizacao" class="ponto-novo" title="Versão nova do programa pronta" hidden></span>
+      </button>
+    </nav>
+
+    <div class="lateral-rodape">
+      <!-- quem está no caixa: vai em todo orçamento -->
+      <button id="operador" class="operador" type="button" title="Quem está no caixa (clique para trocar)">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+        <span class="so-aberta" id="operador-texto">Entrar no caixa</span>
+      </button>
       <button id="estado-catalogo" class="estado-catalogo" data-situacao="iniciando" title="Clique para conferir os preços no GitHub agora">
         <span class="estado-ponto" aria-hidden="true"></span>
-        <span id="estado-texto">Carregando preços…</span>
+        <span id="estado-texto" class="so-aberta">Carregando preços…</span>
       </button>
-
-      <nav class="nav" aria-label="Seções">
-        <button data-tela="consulta" class="ativa">
-          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <span>Consulta</span>
-        </button>
-        <button data-tela="orcamento" class="so-celular">
-          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
-          <span>Orçamento</span>
-          <span id="contador" class="contador" hidden>0</span>
-        </button>
-        <button data-tela="historico">
-          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          <span>Histórico</span>
-        </button>
-      </nav>
+      <div id="versao-programa" class="versao-programa so-aberta"></div>
     </div>
-  </header>
+  </aside>
 
   <main class="conteudo">
-
-    <!-- ===== CONSULTA + ORÇAMENTO (lado a lado) ===== -->
-    <section id="tela-consulta" class="tela">
-      <div class="coluna-principal">
-        <div class="busca">
-          <svg class="icone busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <input id="campo-busca" class="busca-campo" type="text"
-                 placeholder="Digite o nome ou o código do produto"
-                 autocomplete="off" spellcheck="false"
-                 role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugestoes-busca">
-          <kbd class="busca-atalho dica-teclado">/</kbd>
-          <ul id="sugestoes-busca" class="sugestoes" role="listbox" hidden></ul>
-        </div>
-        <div id="detalhe" class="detalhe"></div>
+    <div class="conteudo-interno">
+      <div id="faixa-atualizacao" class="faixa" hidden>
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+        <span id="faixa-texto"></span>
+        <button id="botao-faixa-atualizar" class="botao botao-principal" type="button">Reiniciar e atualizar</button>
       </div>
 
-      <aside class="painel-orcamento" aria-label="Orçamento">
-        <div class="painel-cabecalho">
-          <h2>Orçamento</h2>
-          <span id="resumo-itens" class="etiqueta">0 itens</span>
-          <button id="botao-limpar" class="botao-texto">Limpar</button>
-        </div>
-        <div id="itens-orcamento" class="itens"></div>
-        <div class="painel-rodape">
-          <input id="cliente" class="campo" type="text" maxlength="100" placeholder="Cliente (opcional)">
-          <textarea id="observacao" class="campo" maxlength="500" rows="2" placeholder="Observação (opcional)"></textarea>
-          <div class="total">
-            <span>Total</span>
-            <strong id="total-orcamento">R$ 0,00</strong>
+      <!-- ===== CONSULTA + ORÇAMENTO (balcão) ===== -->
+      <section id="tela-consulta" class="tela">
+        <div class="coluna-principal">
+          <div class="linha-busca">
+            <div class="busca">
+              <svg class="icone busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="campo-busca" class="busca-campo" type="text"
+                     placeholder="Nome, código ou código de barras"
+                     autocomplete="off" spellcheck="false"
+                     role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugestoes-busca">
+              <kbd class="busca-atalho">/</kbd>
+              <ul id="sugestoes-busca" class="sugestoes" role="listbox" hidden></ul>
+            </div>
+            <button id="botao-lista" class="botao botao-secundario botao-lista" type="button" title="Colar a lista do cliente (Ctrl+L)">
+              <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>
+              Orçamento por lista
+            </button>
           </div>
-          <button id="botao-gerar" class="botao botao-principal botao-largo">Gerar orçamento em PDF</button>
-          <div id="resultado-orcamento"></div>
-        </div>
-      </aside>
-    </section>
-
-    <!-- ===== HISTÓRICO ===== -->
-    <section id="tela-historico" class="tela">
-      <div class="largura-media">
-        <div class="titulo-tela">
-          <h1>Histórico</h1>
-          <p>Orçamentos feitos neste computador.</p>
+          <div id="detalhe" class="detalhe"></div>
         </div>
 
+        <aside class="painel-orcamento" aria-label="Orçamento">
+          <div class="painel-cabecalho">
+            <h2>Orçamento</h2>
+            <span id="resumo-itens" class="etiqueta">0 itens</span>
+            <button id="botao-limpar" class="botao-texto">Limpar</button>
+          </div>
+          <div id="itens-orcamento" class="itens"></div>
+          <div class="painel-rodape">
+            <input id="cliente" class="campo" type="text" maxlength="100" placeholder="Cliente (opcional)">
+            <textarea id="observacao" class="campo" maxlength="500" rows="2" placeholder="Observação (opcional)"></textarea>
+            <div id="contas" class="contas"></div>
+            <div class="total">
+              <span>Total</span>
+              <strong id="total-orcamento">R$ 0,00</strong>
+            </div>
+            <button id="botao-gerar" class="botao botao-principal botao-largo botao-grande">Gerar orçamento</button>
+            <div id="resultado-orcamento"></div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- ===== TELEVENDAS (pedido com entrega) ===== -->
+      <section id="tela-televendas" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Televendas</h1>
+            <p>Pedido por telefone ou WhatsApp com entrega: imprime a comanda do entregador e a nota do cliente.</p>
+          </div>
+          <div class="acoes">
+            <button id="botao-novo-pedido" class="botao botao-secundario" type="button">Limpar pedido</button>
+          </div>
+        </div>
+        <div class="televendas">
+          <div id="televenda-formulario" class="pilha"></div>
+          <aside class="cartao pedidos-do-dia">
+            <div class="cartao-titulo">Pedidos de hoje
+              <div class="acoes">
+                <select id="filtro-pedidos" class="campo">
+                  <option value="abertos">Em aberto</option>
+                  <option value="todos">Todos de hoje</option>
+                </select>
+              </div>
+            </div>
+            <div id="lista-pedidos" class="lista-pedidos"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== PRODUTOS (cadastro com rascunho) ===== -->
+      <section id="tela-produtos" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Produtos</h1>
+            <p>Cadastre, edite ou exclua: as mudanças ficam pendentes até você salvar no GitHub (com código e senha).</p>
+          </div>
+          <div class="acoes">
+            <button id="botao-novo-produto" class="botao botao-principal" type="button">
+              <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Novo produto
+            </button>
+          </div>
+        </div>
+        <div id="pendentes-produtos"></div>
         <div class="cartao">
-          <div class="cartao-titulo">Orçamentos</div>
+          <div class="cartao-titulo barra-filtros">
+            <input id="filtro-produtos" class="campo" type="search" placeholder="Filtrar por nome, código, marca ou código de barras">
+            <select id="filtro-categoria" class="campo"></select>
+            <label class="interruptor pequeno"><input id="filtro-inativos" type="checkbox"> Inativos</label>
+            <span id="contagem-produtos" class="fraco"></span>
+          </div>
+          <div class="tabela-rolagem tabela-produtos">
+            <table class="tabela">
+              <thead><tr>
+                <th>Código</th><th>Produto</th><th>Categoria</th><th>Venda</th>
+                <th class="num">Unidade</th><th class="num">Embalagem</th><th class="num" title="Embalagem comércio">Emb. com.</th><th class="num" title="Unidade comércio">Un. com.</th><th></th>
+              </tr></thead>
+              <tbody id="tabela-produtos"></tbody>
+            </table>
+          </div>
+          <div id="paginacao-produtos" class="paginacao"></div>
+        </div>
+      </section>
+
+      <!-- ===== HISTÓRICO ===== -->
+      <section id="tela-historico" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Histórico</h1>
+            <p>Orçamentos e pedidos de televendas feitos neste computador. Apagar: só o proprietário.</p>
+          </div>
+          <div class="acoes">
+            <button id="botao-apagar-selecionados" class="botao botao-perigo" type="button" disabled>Apagar selecionados</button>
+            <button id="botao-apagar-historico" class="botao botao-perigo" type="button">Apagar todo o histórico</button>
+          </div>
+        </div>
+        <div class="cartao">
           <div class="tabela-rolagem">
             <table class="tabela">
-              <thead><tr><th>Nº</th><th>Data</th><th>Cliente</th><th class="num">Itens</th><th class="num">Total</th><th></th></tr></thead>
+              <thead><tr><th class="coluna-marcar"><input id="marcar-todos" type="checkbox" title="Marcar todos" aria-label="Marcar todos"></th><th>Nº</th><th>Tipo</th><th>Data</th><th>Cliente</th><th>Atendido por</th><th class="num">Itens</th><th>Desconto</th><th class="num">Total</th><th></th></tr></thead>
               <tbody id="tabela-orcamentos"></tbody>
             </table>
           </div>
         </div>
+      </section>
 
-        <div class="cartao">
-          <div class="cartao-titulo">Preços</div>
-          <div class="cartao-acoes">
-            <span id="historico-versao" class="fraco"></span>
-            <button id="botao-historico-precos" class="botao-link">Ver alterações de preço no GitHub</button>
+      <!-- ===== CONFIGURAÇÕES ===== -->
+      <section id="tela-configuracoes" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Configurações</h1>
+            <p>Aparência, impressão e Pix, preços, atualizações e funcionários.</p>
           </div>
         </div>
-      </div>
-    </section>
+        <div id="configuracoes" class="pilha largura-media"></div>
+      </section>
+    </div>
   </main>
 
   <div id="aviso" class="aviso" role="status" hidden></div>

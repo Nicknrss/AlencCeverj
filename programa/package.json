@@ -1,16 +1,79 @@
 {
   "name": "alencceverj-orcamentos",
   "productName": "Orçamentos",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Programa de orçamentos da loja: lê produtos e preços do GitHub e funciona sem internet com a última cópia.",
+  "author": "AlencCeverj",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "test": "node --test \"testes/*.test.js\"",
-    "conferir": "node ../ferramentas/conferir-catalogo.js"
+    "conferir": "node ../ferramentas/conferir-catalogo.js",
+    "dist": "electron-builder --win nsis --publish never",
+    "exe": "npm run dist"
   },
   "devDependencies": {
-    "electron": "45.3.4"
+    "electron": "45.3.4",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "br.com.alencceverj.orcamentos",
+    "productName": "Orçamentos",
+    "artifactName": "Orcamentos-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "sincronizacao.js",
+      "catalogo.js",
+      "orcamentos.js",
+      "github.js",
+      "seguranca.js",
+      "preferencias.js",
+      "atualizacao.js",
+      "cupom.js",
+      "pix.js",
+      "impressao.js",
+      "configuracao.json",
+      "package.json",
+      "tela/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../data",
+        "to": "data",
+        "filter": [
+          "produtos_e_precos.json",
+          "versao.json"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "tela/icones/icone-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Orçamentos",
+      "uninstallDisplayName": "Orçamentos"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Nicknrss",
+        "repo": "AlencCeverj"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12",
+    "qrcode": "1.5.4"
   }
 }

@@ -15,6 +15,7 @@ const MODALIDADES = [
   ["UNIDADE_COMERCIO", "unidade_comercio"],
 ];
 const CHAVES_PRECO = MODALIDADES.map(([, chave]) => chave);
+const CAMPOS_OPCIONAIS = ["marca", "volume", "codigo_barras", "observacao"];
 
 function sha256(conteudo) {
   return crypto.createHash("sha256").update(conteudo).digest("hex");
@@ -53,6 +54,7 @@ function validar(dados) {
   if (dados.produtos.length === 0) erros.push("A lista de produtos está vazia.");
 
   const codigos = new Set();
+  const codigosDeBarras = new Set();
   dados.produtos.forEach((p, i) => {
     const onde = `Produto ${i + 1}${p && p.codigo ? ` (código ${p.codigo})` : ""}`;
     if (!p || typeof p !== "object") { erros.push(`${onde}: não é um produto.`); return; }
@@ -64,6 +66,18 @@ function validar(dados) {
     if (typeof p.nome !== "string" || p.nome.trim() === "") erros.push(`${onde}: falta o "nome".`);
     if (typeof p.categoria !== "string" || p.categoria.trim() === "") erros.push(`${onde}: falta a "categoria".`);
     if (typeof p.ativo !== "boolean") erros.push(`${onde}: "ativo" precisa ser true ou false.`);
+
+    // campos opcionais do cadastro detalhado
+    for (const campo of CAMPOS_OPCIONAIS) {
+      if (campo in p && (typeof p[campo] !== "string" || p[campo].trim() === "")) {
+        erros.push(`${onde}: "${campo}" precisa ser um texto (ou não aparecer).`);
+      }
+    }
+    if (typeof p.codigo_barras === "string") {
+      if (!/^\d{8,14}$/.test(p.codigo_barras)) erros.push(`${onde}: "codigo_barras" precisa ter de 8 a 14 números.`);
+      else if (codigosDeBarras.has(p.codigo_barras)) erros.push(`${onde}: código de barras repetido em outro produto.`);
+      else codigosDeBarras.add(p.codigo_barras);
+    }
 
     const temEmbalagem = p.embalagem !== null;
     if (temEmbalagem) {
@@ -123,4 +137,93 @@ function formatar(dados) {
   return `${JSON.stringify(dados, null, 2)}\n`;
 }
 
-module.exports = { MODALIDADES, CHAVES_PRECO, sha256, paraCentavos, unidadeComercio, validar, corrigir, formatar };
+// Próximo código livre: maior código numérico + 1, com 4 dígitos (0688 → 0689).
+function proximoCodigo(dados) {
+  const maior = dados.produtos.reduce((m, p) => (/^\d+$/.test(p.codigo) ? Math.max(m, Number(p.codigo)) : m), 0);
+  return String(maior + 1).padStart(4, "0");
+}
+
+// Monta um produto do cadastro do programa no formato do JSON (sempre na mesma ordem de campos,
+// sem campos opcionais vazios). Não confere nada: quem confere é validar().
+function normalizarProduto(entrada) {
+  const texto = (valor) => (typeof valor === "string" ? valor.trim().replace(/\s+/g, " ") : "");
+  const preco = (valor) => (valor === null || valor === undefined || valor === "" ? null : Number(valor));
+  const produto = { codigo: texto(entrada.codigo), nome: texto(entrada.nome) };
+  if (texto(entrada.marca)) produto.marca = texto(entrada.marca);
+  produto.categoria = texto(entrada.categoria);
+  if (texto(entrada.volume)) produto.volume = texto(entrada.volume);
+  if (texto(entrada.codigo_barras)) produto.codigo_barras = texto(entrada.codigo_barras).replace(/\D/g, "");
+  produto.embalagem = entrada.embalagem
+    ? { tipo: texto(entrada.embalagem.tipo), quantidade: Number(entrada.embalagem.quantidade) }
+    : null;
+  produto.ativo = entrada.ativo !== false;
+  const p = entrada.precos || {};
+  produto.precos = {
+    unidade: preco(p.unidade),
+    embalagem: produto.embalagem ? preco(p.embalagem) : null,
+    embalagem_comercio: produto.embalagem ? preco(p.embalagem_comercio) : null,
+    unidade_comercio: preco(p.unidade_comercio),
+  };
+  if (texto(entrada.observacao)) produto.observacao = texto(entrada.observacao);
+  return produto;
+}
+
+// Coloca (ou troca) um produto no catálogo. "novo" evita apagar outro produto sem querer.
+// Só muda "dados" se o catálogo inteiro continuar válido (erro = nada muda).
+function aplicarProduto(dados, entrada, { novo }) {
+  const produto = normalizarProduto(entrada);
+  const copia = structuredClone(dados);
+  const posicao = copia.produtos.findIndex((p) => p.codigo === produto.codigo);
+  if (novo && posicao >= 0) throw new Error(`Já existe um produto com o código ${produto.codigo}. Use outro código.`);
+  if (!novo && posicao < 0) throw new Error(`O produto ${produto.codigo} não existe mais no catálogo do GitHub.`);
+  if (novo) {
+    copia.produtos.push(produto);
+    copia.produtos.sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }));
+  } else {
+    copia.produtos[posicao] = produto;
+  }
+  corrigir(copia);
+  const erros = validar(copia);
+  if (erros.length > 0) throw new Error(erros.join(" "));
+  dados.produtos = copia.produtos;
+  return copia.produtos.find((p) => p.codigo === produto.codigo);
+}
+
+// Aplica várias alterações de uma vez (o "rascunho" da aba Produtos):
+//   [{ acao: "adicionar", produto }, { acao: "editar", produto }, { acao: "excluir", codigo }]
+// Tudo ou nada: se qualquer uma der erro, "dados" não muda. Devolve um resumo para a mensagem do commit.
+function aplicarAlteracoes(dados, alteracoes) {
+  if (!Array.isArray(alteracoes) || alteracoes.length === 0) throw new Error("Nenhuma alteração para salvar.");
+  const copia = structuredClone(dados);
+  const resumo = { adicionados: [], editados: [], excluidos: [] };
+  for (const alteracao of alteracoes) {
+    if (alteracao.acao === "excluir") {
+      const posicao = copia.produtos.findIndex((p) => p.codigo === alteracao.codigo);
+      if (posicao < 0) throw new Error(`O produto ${alteracao.codigo} já não existe no catálogo do GitHub.`);
+      resumo.excluidos.push(`${copia.produtos[posicao].codigo} ${copia.produtos[posicao].nome}`);
+      copia.produtos.splice(posicao, 1);
+    } else if (alteracao.acao === "adicionar" || alteracao.acao === "editar") {
+      const produto = aplicarProduto(copia, alteracao.produto, { novo: alteracao.acao === "adicionar" });
+      (alteracao.acao === "adicionar" ? resumo.adicionados : resumo.editados).push(`${produto.codigo} ${produto.nome}`);
+    } else {
+      throw new Error(`Alteração desconhecida: ${alteracao.acao}`);
+    }
+  }
+  if (copia.produtos.length === 0) throw new Error("O catálogo não pode ficar vazio.");
+  dados.produtos = copia.produtos;
+  return resumo;
+}
+
+// O que vai no data/versao.json para um catálogo.
+function versaoDe(texto, dados, quando = new Date()) {
+  return {
+    sha256: sha256(Buffer.from(texto, "utf8")),
+    total_produtos: dados.produtos.length,
+    atualizado_em: quando.toISOString(),
+  };
+}
+
+module.exports = {
+  MODALIDADES, CHAVES_PRECO, CAMPOS_OPCIONAIS, sha256, paraCentavos, unidadeComercio, validar, corrigir, formatar,
+  proximoCodigo, normalizarProduto, aplicarProduto, aplicarAlteracoes, versaoDe,
+};

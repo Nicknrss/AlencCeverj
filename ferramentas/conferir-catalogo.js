@@ -65,11 +65,7 @@ try {
 if (versaoAtual.sha256 === sha256) {
   console.log("Versão sem mudança.");
 } else {
-  const versao = {
-    sha256,
-    total_produtos: dados.produtos.length,
-    atualizado_em: new Date().toISOString(),
-  };
+  const versao = catalogo.versaoDe(texto, dados);
   fs.writeFileSync(ARQUIVO_VERSAO, `${JSON.stringify(versao, null, 2)}\n`, "utf8");
   console.log(`📝 data/versao.json atualizado (sha256 ${sha256.slice(0, 12)}…).`);
 }

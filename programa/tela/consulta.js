@@ -1,0 +1,875 @@
+"use strict";
+
+// Aba Consulta: busca de produtos, orçamento em montagem, desconto especial e histórico.
+// Usa as ferramentas do base.js.
+
+const TEM_TECLADO = window.matchMedia("(hover: hover)").matches;
+
+// =====================================================================
+// 1. CATÁLOGO: vem do GitHub (ou da cópia salva) e fica na memória para a busca ser instantânea
+// =====================================================================
+
+let catalogo = [];          // produtos ativos, no formato da tela (preços em centavos)
+let catalogoBruto = null;   // o JSON do GitHub como veio (a aba Produtos usa este, com os inativos)
+
+const MODALIDADES = [
+  ["UNIDADE_NORMAL", "unidade"],
+  ["EMBALAGEM_NORMAL", "embalagem"],
+  ["EMBALAGEM_COMERCIO", "embalagem_comercio"],
+  ["UNIDADE_COMERCIO", "unidade_comercio"],
+];
+
+// Converte um produto do JSON (preços em reais) para o formato que a tela usa (centavos).
+function produtoParaTela(produto) {
+  const soUnidade = produto.embalagem === null;
+  const tipo = soUnidade ? "Unidade" : produto.embalagem.tipo;
+  const nomes = {
+    UNIDADE_NORMAL: "Unidade",
+    EMBALAGEM_NORMAL: tipo,
+    EMBALAGEM_COMERCIO: `${tipo} comércio`,
+    UNIDADE_COMERCIO: "Unidade comércio",
+  };
+  return {
+    codigo: produto.codigo,
+    nome: produto.nome,
+    marca: produto.marca || "",
+    volume: produto.volume || "",
+    codigo_barras: produto.codigo_barras || "",
+    observacao: produto.observacao || "",
+    categoria: produto.categoria,
+    so_unidade: soUnidade,
+    tipo_embalagem: tipo,
+    quantidade_embalagem: soUnidade ? 1 : produto.embalagem.quantidade,
+    precos: MODALIDADES.map(([modalidade, chave]) => ({
+      modalidade,
+      nome: nomes[modalidade],
+      valor_centavos: produto.precos[chave] === null ? null : Math.round(produto.precos[chave] * 100),
+      oculto: soUnidade && (modalidade === "EMBALAGEM_NORMAL" || modalidade === "EMBALAGEM_COMERCIO"),
+    })),
+    nomeNormalizado: normalizar(produto.nome),
+    chaveBusca: normalizar(`${produto.codigo} ${produto.nome} ${produto.marca || ""} ${produto.categoria} ${produto.codigo_barras || ""}`),
+  };
+}
+
+function usarCatalogo(dados) {
+  if (!dados) return;
+  catalogoBruto = dados;
+  catalogo = dados.produtos.filter((produto) => produto.ativo).map(produtoParaTela);
+  atualizarPrecosDoCarrinho();
+  if (typeof aoMudarCatalogoProdutos === "function") aoMudarCatalogoProdutos();
+}
+
+// Indicador na barra lateral: diz se os preços estão em dia com o GitHub.
+function mostrarEstado(estado) {
+  const botao = document.getElementById("estado-catalogo");
+  const hora = estado.conferidoEm ? formatarHora(estado.conferidoEm) : "";
+  const textos = {
+    iniciando: "Carregando preços…",
+    atualizado: `Preços em dia · ${hora}`,
+    aguardando: "Preços novos chegando…",
+    offline: "Sem internet · cópia salva",
+    erro: "Erro no GitHub · cópia salva",
+  };
+  botao.dataset.situacao = estado.situacao;
+  document.getElementById("estado-texto").textContent =
+    estado.totalProdutos === 0 && estado.situacao !== "iniciando"
+      ? "Sem catálogo · conecte à internet"
+      : textos[estado.situacao];
+  const versao = estado.versao && estado.versao.atualizado_em
+    ? `Catálogo de ${formatarData(estado.versao.atualizado_em)}, ${plural(estado.totalProdutos, "produto", "produtos")}.`
+    : "";
+  botao.title = `${estado.mensagem || ""}\n${versao}\nClique para conferir agora.`.trim();
+  ultimoEstadoCatalogo = estado;
+  if (typeof aoMudarEstadoCatalogo === "function") aoMudarEstadoCatalogo(estado);
+}
+let ultimoEstadoCatalogo = null;
+
+async function carregarCatalogo() {
+  const { estado, dados } = await window.loja.obterCatalogo();
+  usarCatalogo(dados);
+  mostrarEstado(estado);
+}
+
+async function conferirAgora() {
+  document.getElementById("estado-texto").textContent = "Conferindo no GitHub…";
+  const estado = await window.loja.conferirAgora();
+  mostrarEstado(estado);
+  aviso(estado.mensagem, estado.situacao === "erro" || estado.situacao === "offline");
+}
+
+function filtrarCatalogo(termo) {
+  const palavras = normalizar(termo).split(/\s+/).filter(Boolean);
+  if (palavras.length === 0) return [];
+  // leitor de código de barras: o número inteiro bate com um produto → só ele
+  const barras = termo.trim();
+  if (/^\d{8,14}$/.test(barras)) {
+    const exato = catalogo.find((produto) => produto.codigo_barras === barras);
+    if (exato) return [exato];
+  }
+  const prioridade = (produto) =>
+    produto.codigo.startsWith(palavras[0]) || produto.nomeNormalizado.startsWith(palavras[0]) ? 0 : 1;
+  return catalogo
+    .filter((produto) => palavras.every((palavra) => produto.chaveBusca.includes(palavra)))
+    .sort((a, b) => prioridade(a) - prioridade(b) || a.codigo.localeCompare(b.codigo));
+}
+
+function precoDe(produto, modalidade) {
+  return produto.precos.find((preco) => preco.modalidade === modalidade);
+}
+
+function destacar(texto, termo) {
+  const base = normalizar(texto);
+  if (base.length !== texto.length) return [texto];
+  const marcado = new Array(texto.length).fill(false);
+  for (const palavra of normalizar(termo).split(/\s+/).filter(Boolean)) {
+    const inicio = base.indexOf(palavra);
+    if (inicio < 0) continue;
+    for (let i = inicio; i < inicio + palavra.length; i++) marcado[i] = true;
+  }
+  const partes = [];
+  let i = 0;
+  while (i < texto.length) {
+    let j = i;
+    while (j < texto.length && marcado[j] === marcado[i]) j++;
+    const pedaco = texto.slice(i, j);
+    partes.push(marcado[i] ? el("mark", {}, pedaco) : pedaco);
+    i = j;
+  }
+  return partes;
+}
+
+// =====================================================================
+// 3. COMPONENTE DE BUSCA (igual à barra de endereço do navegador)
+// =====================================================================
+
+function criarBusca(campo, lista, aoEscolher) {
+  let resultados = [];
+  let selecionado = 0;
+
+  function desenhar() {
+    const termo = campo.value;
+    if (termo.trim() === "") {
+      fechar();
+      return;
+    }
+    resultados = filtrarCatalogo(termo);
+    selecionado = 0;
+
+    const itens = resultados.map((produto, i) => {
+      // preço que aparece na sugestão: o do fardo/caixa; para quem é vendido só por unidade, o da unidade
+      const embalagem = precoDe(produto, produto.so_unidade ? "UNIDADE_NORMAL" : "EMBALAGEM_NORMAL");
+      return el("li", {
+        id: `${lista.id}-${i}`,
+        class: "sugestao",
+        role: "option",
+        onmousemove: () => { if (selecionado !== i) { selecionado = i; marcar(false); } },
+        onmousedown: (evento) => { evento.preventDefault(); escolher(i); },
+      },
+        el("span", { class: "sugestao-codigo" }, produto.codigo),
+        el("span", { class: "sugestao-nome" }, destacar(produto.nome, termo)),
+        el("span", { class: "etiqueta" }, produto.categoria),
+        el("span", { class: "sugestao-preco" },
+          embalagem.valor_centavos === null ? "" : `${embalagem.nome} ${formatarReais(embalagem.valor_centavos)}`),
+      );
+    });
+
+    if (itens.length === 0) {
+      lista.replaceChildren(el("li", { class: "sugestao-vazia" }, `Nenhum produto encontrado para "${termo.trim()}".`));
+    } else {
+      substituir(lista,
+        ...itens,
+        TEM_TECLADO
+          ? el("li", { class: "sugestao-rodape", "aria-hidden": "true" },
+              atalho(["↑", "↓"], "escolher"), atalho(["Enter"], "abrir"), atalho(["Esc"], "fechar"))
+          : null,
+      );
+    }
+    lista.hidden = false;
+    campo.setAttribute("aria-expanded", "true");
+    marcar(true);
+  }
+
+  function marcar(rolar) {
+    lista.querySelectorAll(".sugestao").forEach((item, i) => {
+      item.setAttribute("aria-selected", String(i === selecionado));
+    });
+    const atual = lista.querySelector('[aria-selected="true"]');
+    if (atual) {
+      campo.setAttribute("aria-activedescendant", atual.id);
+      if (rolar) atual.scrollIntoView({ block: "nearest" });
+    } else {
+      campo.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function escolher(i) {
+    const produto = resultados[i];
+    if (!produto) return;
+    fechar();
+    aoEscolher(produto);
+  }
+
+  function fechar() {
+    lista.hidden = true;
+    campo.setAttribute("aria-expanded", "false");
+    campo.removeAttribute("aria-activedescendant");
+  }
+
+  campo.addEventListener("input", desenhar);
+  campo.addEventListener("focus", () => { if (campo.value.trim()) desenhar(); });
+  campo.addEventListener("blur", fechar);
+  campo.addEventListener("keydown", (evento) => {
+    const aberta = !lista.hidden && resultados.length > 0;
+    if (evento.key === "ArrowDown") {
+      evento.preventDefault();
+      if (lista.hidden) desenhar();
+      else if (aberta) { selecionado = Math.min(selecionado + 1, resultados.length - 1); marcar(true); }
+    } else if (evento.key === "ArrowUp") {
+      evento.preventDefault();
+      if (aberta) { selecionado = Math.max(selecionado - 1, 0); marcar(true); }
+    } else if (evento.key === "PageDown" && aberta) {
+      evento.preventDefault();
+      selecionado = Math.min(selecionado + 5, resultados.length - 1);
+      marcar(true);
+    } else if (evento.key === "PageUp" && aberta) {
+      evento.preventDefault();
+      selecionado = Math.max(selecionado - 5, 0);
+      marcar(true);
+    } else if (evento.key === "Enter") {
+      evento.preventDefault();
+      if (aberta) escolher(selecionado);
+    } else if (evento.key === "Escape") {
+      if (!lista.hidden) fechar();
+      else campo.value = "";
+    }
+  });
+
+  return {
+    limpar() { campo.value = ""; fechar(); },
+    focar() { campo.focus(); },
+  };
+}
+
+// =====================================================================
+// 4. PRODUTO ABERTO: escolher quantidades e adicionar ao orçamento
+// =====================================================================
+
+let buscaConsulta;
+
+function mostrarInicioConsulta() {
+  document.getElementById("detalhe").replaceChildren(
+    el("div", { class: "vazio-grande" },
+      icone("busca"),
+      el("h2", {}, "Busque um produto"),
+      el("p", {}, "Comece a digitar o nome ou o código. As sugestões aparecem na hora."),
+      TEM_TECLADO
+        ? el("div", { class: "atalhos" },
+            atalho(["↑", "↓"], "escolher"),
+            atalho(["Enter"], "abrir e adicionar"),
+            atalho(["Esc"], "voltar"),
+            atalho(["/"], "ir para a busca"))
+        : null,
+    ),
+  );
+}
+
+function voltarParaBusca() {
+  buscaConsulta.limpar();
+  mostrarInicioConsulta();
+  if (TEM_TECLADO) buscaConsulta.focar();
+}
+
+function textoSecundario(produto, preco) {
+  const qtd = produto.quantidade_embalagem;
+  if (produto.so_unidade) {
+    return preco.modalidade === "UNIDADE_COMERCIO" ? "1 unidade, preço de comércio" : "1 unidade";
+  }
+  if (preco.modalidade === "EMBALAGEM_NORMAL" || preco.modalidade === "EMBALAGEM_COMERCIO") {
+    return `${qtd} unidades`;
+  }
+  if (preco.modalidade === "UNIDADE_COMERCIO") {
+    return `${produto.tipo_embalagem.toLowerCase()} comércio ÷ ${qtd}`;
+  }
+  return "1 unidade";
+}
+
+function descricaoEmbalagem(produto) {
+  const partes = [produto.marca, produto.volume, produto.categoria].filter(Boolean);
+  partes.push(produto.so_unidade ? "vendido só por unidade" : `${produto.tipo_embalagem} com ${produto.quantidade_embalagem} unidades`);
+  return partes.join(" · ");
+}
+
+function controleQuantidade(campo, aoMudar) {
+  const passo = (delta) => {
+    campo.value = String(Math.max(0, Number(campo.value || 0) + delta));
+    aoMudar();
+  };
+  return el("div", { class: "qtd" },
+    el("button", { type: "button", tabIndex: -1, ariaLabel: "Diminuir", onclick: () => passo(-1) }, icone("menos")),
+    campo,
+    el("button", { type: "button", tabIndex: -1, ariaLabel: "Aumentar", onclick: () => passo(1) }, icone("mais")),
+  );
+}
+
+function abrirProduto(produto) {
+  const linhas = [];
+  const totalProduto = el("strong", {}, formatarReais(0));
+  const botaoAdicionar = el("button", { class: "botao botao-principal", disabled: true, onclick: adicionar },
+    "Adicionar ao orçamento", TEM_TECLADO ? el("kbd", {}, "Enter") : null);
+
+  const corpo = produto.precos.filter((preco) => !preco.oculto).map((preco) => {
+    const disponivel = preco.valor_centavos !== null;
+    const nome = el("div", { class: "modalidade-nome" },
+      preco.nome, el("span", { class: "modalidade-sub" }, textoSecundario(produto, preco)));
+    const valor = el("div", { class: "modalidade-preco" },
+      disponivel ? formatarReais(preco.valor_centavos) : "não vende");
+
+    if (!disponivel) {
+      return el("div", { class: "linha-modalidade indisponivel" }, nome, valor, el("div", { class: "vazio-qtd" }), el("div", { class: "modalidade-subtotal" }));
+    }
+
+    const campo = el("input", {
+      type: "text",
+      inputMode: "numeric",
+      autocomplete: "off",
+      placeholder: "0",
+      "aria-label": `Quantidade — ${preco.nome}`,
+    });
+    const subtotal = el("div", { class: "modalidade-subtotal" });
+    const linha = { preco, campo, subtotal };
+    linhas.push(linha);
+
+    campo.addEventListener("input", () => {
+      campo.value = campo.value.replace(/\D/g, "").slice(0, 5);
+      recalcular();
+    });
+    campo.addEventListener("focus", () => campo.select());
+    campo.addEventListener("keydown", (evento) => teclaNaQuantidade(evento, linha));
+
+    return el("div", { class: "linha-modalidade" }, nome, valor, controleQuantidade(campo, recalcular), subtotal);
+  });
+
+  function quantidade(linha) {
+    return Number(linha.campo.value || 0);
+  }
+
+  function recalcular() {
+    let total = 0;
+    for (const linha of linhas) {
+      const valor = quantidade(linha) * linha.preco.valor_centavos;
+      linha.subtotal.textContent = valor ? formatarReais(valor) : "";
+      total += valor;
+    }
+    totalProduto.textContent = formatarReais(total);
+    botaoAdicionar.disabled = total === 0;
+  }
+
+  function teclaNaQuantidade(evento, linha) {
+    const i = linhas.indexOf(linha);
+    if (evento.key === "ArrowDown") {
+      evento.preventDefault();
+      linhas[Math.min(i + 1, linhas.length - 1)].campo.focus();
+    } else if (evento.key === "ArrowUp") {
+      evento.preventDefault();
+      if (i === 0) buscaConsulta.focar();
+      else linhas[i - 1].campo.focus();
+    } else if (evento.key === "+" || evento.key === "-") {
+      evento.preventDefault();
+      linha.campo.value = String(Math.max(0, quantidade(linha) + (evento.key === "+" ? 1 : -1)));
+      recalcular();
+    } else if (evento.key === "Enter") {
+      evento.preventDefault();
+      adicionar();
+    } else if (evento.key === "Escape") {
+      evento.preventDefault();
+      voltarParaBusca();
+    }
+  }
+
+  function adicionar() {
+    const escolhidas = linhas.filter((linha) => quantidade(linha) > 0);
+    if (escolhidas.length === 0) {
+      aviso("Digite a quantidade antes de adicionar.", true);
+      return;
+    }
+    for (const linha of escolhidas) adicionarAoCarrinho(produto, linha.preco, quantidade(linha));
+    aviso(`${produto.nome}: ${escolhidas.map((l) => `${quantidade(l)} × ${l.preco.nome.toLowerCase()}`).join(", ")}`);
+    voltarParaBusca();
+  }
+
+  document.getElementById("detalhe").replaceChildren(
+    el("div", { class: "cartao" },
+      el("div", { class: "produto-cabecalho" },
+        el("div", {},
+          el("div", { class: "produto-etiquetas" },
+            el("span", { class: "etiqueta" }, `Código ${produto.codigo}`),
+            produto.codigo_barras ? el("span", { class: "etiqueta" }, `EAN ${produto.codigo_barras}`) : null),
+          el("h2", {}, produto.nome),
+          el("p", {}, descricaoEmbalagem(produto)),
+        ),
+        el("button", { class: "botao-icone", ariaLabel: "Fechar", title: "Fechar (Esc)", onclick: voltarParaBusca }, icone("fechar")),
+      ),
+      produto.observacao ? el("div", { class: "produto-observacao" }, produto.observacao) : null,
+      el("div", { class: "linhas-cabecalho" },
+        el("span", {}, "Modalidade"), el("span", {}, "Preço"), el("span", {}, "Quantidade"), el("span", { class: "num" }, "Subtotal")),
+      corpo,
+      el("div", { class: "produto-rodape" },
+        TEM_TECLADO
+          ? el("div", { class: "atalhos" }, atalho(["↑", "↓"], "trocar linha"), atalho(["+", "−"], "somar"), atalho(["Esc"], "voltar"))
+          : null,
+        el("div", { class: "produto-total" }, el("span", {}, "Total deste produto"), totalProduto),
+        botaoAdicionar,
+      ),
+    ),
+  );
+
+  const inicial = linhas.find((l) => l.preco.modalidade === "EMBALAGEM_NORMAL") || linhas[0];
+  if (inicial && TEM_TECLADO) inicial.campo.focus();
+  if (!TEM_TECLADO) document.getElementById("detalhe").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// =====================================================================
+// 5. ORÇAMENTO EM MONTAGEM (fica guardado no aparelho)
+// =====================================================================
+
+const CHAVE_CARRINHO = "orcamento-em-montagem";
+let carrinho = carregarCarrinho();
+
+function carregarCarrinho() {
+  try {
+    return JSON.parse(localStorage.getItem(CHAVE_CARRINHO)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function salvarCarrinho() {
+  try {
+    localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(carrinho));
+  } catch {
+    // sem armazenamento (ex.: aba anônima): o orçamento só vale até fechar a página
+  }
+  desenharOrcamento();
+}
+
+function adicionarAoCarrinho(produto, preco, quantidade) {
+  const existente = carrinho.find(
+    (item) => item.codigo === produto.codigo && item.modalidade === preco.modalidade
+  );
+  if (existente) {
+    existente.quantidade = Math.min(existente.quantidade + quantidade, 10000);
+  } else {
+    carrinho.push({
+      codigo: produto.codigo,
+      nome: produto.nome,
+      modalidade: preco.modalidade,
+      nomeModalidade: preco.nome,
+      precoCentavos: preco.valor_centavos,
+      quantidade: Math.min(quantidade, 10000),
+    });
+  }
+  document.getElementById("resultado-orcamento").replaceChildren();
+  salvarCarrinho();
+}
+
+function mudarQuantidade(item, nova) {
+  if (!Number.isInteger(nova) || nova < 1) nova = 1;
+  if (nova > 10000) nova = 10000;
+  item.quantidade = nova;
+  salvarCarrinho();
+}
+
+function removerItem(item) {
+  carrinho = carrinho.filter((outro) => outro !== item);
+  salvarCarrinho();
+}
+
+function desenharOrcamento() {
+  const contador = document.getElementById("contador");
+  contador.hidden = carrinho.length === 0;
+  contador.textContent = carrinho.length;
+  document.getElementById("resumo-itens").textContent = plural(carrinho.length, "item", "itens");
+
+  const lista = document.getElementById("itens-orcamento");
+  if (carrinho.length === 0) {
+    lista.replaceChildren(
+      el("div", { class: "itens-vazio" },
+        icone("documento"),
+        el("strong", {}, "Nenhum item ainda"),
+        el("span", {}, "Busque um produto, digite a quantidade e pressione Enter."),
+      ),
+    );
+  } else {
+    lista.replaceChildren(...carrinho.map(linhaDoCarrinho));
+  }
+
+  conferirDesconto();
+  const subtotal = subtotalDoCarrinho();
+  desenharContas(subtotal);
+  document.getElementById("total-orcamento").textContent = formatarReais(subtotal - centavosDoDesconto(subtotal));
+  document.getElementById("botao-gerar").disabled = carrinho.length === 0;
+}
+
+function linhaDoCarrinho(item) {
+  const campo = el("input", {
+    type: "text",
+    inputMode: "numeric",
+    value: item.quantidade,
+    "aria-label": `Quantidade de ${item.nome}`,
+  });
+  campo.addEventListener("change", () => mudarQuantidade(item, Number(campo.value.replace(/\D/g, ""))));
+  campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") campo.blur(); });
+
+  const controle = el("div", { class: "qtd" },
+    el("button", { type: "button", ariaLabel: "Diminuir", onclick: () => mudarQuantidade(item, item.quantidade - 1) }, icone("menos")),
+    campo,
+    el("button", { type: "button", ariaLabel: "Aumentar", onclick: () => mudarQuantidade(item, item.quantidade + 1) }, icone("mais")),
+  );
+
+  return el("div", { class: "item" },
+    el("div", { class: "item-nome" }, item.nome),
+    el("button", { class: "botao-icone perigo", ariaLabel: `Remover ${item.nome}`, title: "Remover", onclick: () => removerItem(item) }, icone("lixeira")),
+    el("div", { class: "item-detalhe" }, `${item.nomeModalidade} · ${formatarReais(item.precoCentavos)} cada`),
+    controle,
+    el("div", { class: "item-subtotal" }, formatarReais(item.precoCentavos * item.quantidade)),
+  );
+}
+
+function atualizarPrecosDoCarrinho() {
+  let mudou = false;
+  for (const item of carrinho) {
+    const produto = catalogo.find((p) => p.codigo === item.codigo);
+    const preco = produto && precoDe(produto, item.modalidade);
+    if (preco && preco.valor_centavos !== null && preco.valor_centavos !== item.precoCentavos) {
+      item.precoCentavos = preco.valor_centavos;
+      mudou = true;
+    }
+  }
+  if (mudou) {
+    salvarCarrinho();
+    aviso("Alguns preços mudaram e o orçamento foi atualizado.");
+  }
+}
+
+// =====================================================================
+// 6. DESCONTO ESPECIAL (precisa de senha administrativa)
+// =====================================================================
+// O desconto vale para o total do orçamento. Cada pessoa tem um limite (%) definido pelo
+// proprietário em Configurações. A autorização vale para UM orçamento e por 10 minutos.
+
+let desconto = null;   // { tipo: "percentual"|"valor", valor, motivo, autorizacao, nome, descontoMaximo }
+
+function subtotalDoCarrinho() {
+  return carrinho.reduce((soma, item) => soma + item.precoCentavos * item.quantidade, 0);
+}
+
+function centavosDoDesconto(subtotal, d = desconto) {
+  if (!d || subtotal <= 0) return 0;
+  return d.tipo === "percentual" ? Math.round((subtotal * d.valor) / 100) : Math.round(d.valor * 100);
+}
+
+// O carrinho mudou: o desconto continua valendo? (limite da pessoa e não passar do total)
+function conferirDesconto() {
+  if (!desconto) return;
+  const subtotal = subtotalDoCarrinho();
+  const centavos = centavosDoDesconto(subtotal);
+  const percentual = subtotal > 0 ? (centavos / subtotal) * 100 : 0;
+  if (subtotal === 0 || centavos >= subtotal || percentual > desconto.descontoMaximo + 1e-9) {
+    desconto = null;
+    if (subtotal > 0) aviso("O desconto foi retirado porque o orçamento mudou e ele passou do limite. Aplique de novo.", true);
+  }
+}
+
+function abrirDesconto() {
+  const subtotal = subtotalDoCarrinho();
+  if (subtotal === 0) {
+    aviso("Adicione itens antes de dar desconto.", true);
+    return;
+  }
+  let tipo = "percentual";
+  const campoValor = el("input", { class: "campo campo-dinheiro", type: "text", inputMode: "decimal", placeholder: "10" });
+  const campoMotivo = el("input", { class: "campo", type: "text", maxLength: 200, placeholder: "Ex.: cliente antigo, compra grande" });
+  const credenciais = camposCredenciais();
+  const previa = el("div", { class: "mensagem info" });
+  const rotuloValor = el("span", {}, "Desconto (%)");
+
+  function lerDesconto() {
+    const valor = lerReais(campoValor.value);
+    if (valor === null) throw new Error("Digite o valor do desconto.");
+    const d = { tipo, valor };
+    const centavos = centavosDoDesconto(subtotal, d);
+    if (centavos <= 0) throw new Error("O desconto ficou em R$ 0,00.");
+    if (centavos >= subtotal) throw new Error("O desconto não pode ser igual ou maior que o total.");
+    return { ...d, centavos, percentual: (centavos / subtotal) * 100 };
+  }
+
+  function atualizarPrevia() {
+    rotuloValor.textContent = tipo === "percentual" ? "Desconto (%)" : "Desconto (R$)";
+    campoValor.placeholder = tipo === "percentual" ? "10" : "25,00";
+    try {
+      const d = lerDesconto();
+      previa.className = "mensagem info";
+      previa.textContent = `Subtotal ${formatarReais(subtotal)} − ${formatarReais(d.centavos)} (${d.percentual.toFixed(2).replace(".", ",")}%) = ${formatarReais(subtotal - d.centavos)}`;
+    } catch (erro) {
+      previa.className = "mensagem info";
+      previa.textContent = campoValor.value.trim() ? erro.message : `Subtotal do orçamento: ${formatarReais(subtotal)}`;
+    }
+  }
+  campoValor.addEventListener("input", atualizarPrevia);
+
+  abrirModal({
+    titulo: "Desconto especial",
+    descricao: "Só com código e senha de funcionário. Cada pessoa tem um limite de desconto definido pelo proprietário.",
+    corpo: el("div", { class: "formulario" },
+      el("div", { class: "grade" },
+        el("div", { class: "rotulo c6" }, el("span", {}, "Tipo"),
+          segmentado([{ valor: "percentual", texto: "Porcentagem (%)" }, { valor: "valor", texto: "Valor (R$)" }], tipo,
+            (v) => { tipo = v; atualizarPrevia(); campoValor.focus(); })),
+        el("label", { class: "rotulo c2" }, rotuloValor, campoValor),
+        rotulo("Motivo (opcional)", campoMotivo, { classe: "c4" }),
+        el("div", { class: "c6" }, previa),
+        el("h3", { class: "c6 subtitulo-form" }, "Quem autoriza"),
+        credenciais.campos),
+    ),
+    acoes: [
+      { texto: "Cancelar" },
+      {
+        texto: "Autorizar desconto", principal: true, textoEsperando: "Conferindo…",
+        aoClicar: async (modal) => {
+          const d = lerDesconto();
+          const autorizacao = await window.loja.autorizarDesconto({ ...credenciais.ler(), percentual: d.percentual });
+          desconto = {
+            tipo: d.tipo, valor: d.valor, motivo: campoMotivo.value.trim(),
+            autorizacao: autorizacao.id, nome: `${autorizacao.nome} (cód. ${autorizacao.codigo})`, descontoMaximo: autorizacao.descontoMaximo,
+          };
+          modal.fechar();
+          desenharOrcamento();
+          aviso(`Desconto autorizado por ${autorizacao.nome} (${autorizacao.cargo}).`);
+        },
+      },
+    ],
+  });
+  atualizarPrevia();
+}
+
+function tirarDesconto() {
+  desconto = null;
+  desenharOrcamento();
+}
+
+// Linhas de subtotal / desconto acima do total
+function desenharContas(subtotal) {
+  const contas = document.getElementById("contas");
+  if (carrinho.length === 0) {
+    contas.replaceChildren();
+    return;
+  }
+  if (!desconto) {
+    contas.replaceChildren(
+      el("button", { type: "button", class: "botao-texto", onclick: abrirDesconto }, icone("etiqueta"), "Aplicar desconto especial"));
+    return;
+  }
+  const centavos = centavosDoDesconto(subtotal);
+  const como = desconto.tipo === "percentual" ? `${String(desconto.valor).replace(".", ",")}%` : "valor fixo";
+  contas.replaceChildren(
+    el("div", { class: "conta" }, el("span", {}, "Subtotal"), el("span", {}, formatarReais(subtotal))),
+    el("div", { class: "conta desconto" },
+      el("span", {}, `Desconto (${como})`,
+        el("small", {}, `Autorizado por ${desconto.nome}${desconto.motivo ? ` · ${desconto.motivo}` : ""} · `,
+          el("button", { type: "button", class: "botao-link", onclick: tirarDesconto }, "tirar"))),
+      el("span", {}, `− ${formatarReais(centavos)}`)),
+  );
+}
+
+// =====================================================================
+// 7. GERAR O ORÇAMENTO, PDF E IMPRESSÃO
+// =====================================================================
+
+async function gerarOrcamento() {
+  const botao = document.getElementById("botao-gerar");
+  const campoCliente = document.getElementById("cliente");
+  const campoObservacao = document.getElementById("observacao");
+  botao.disabled = true;
+
+  try {
+    // todo orçamento leva o nome e o código de quem está no caixa
+    if (!(await garantirOperador())) return;
+    const orcamento = await window.loja.criarOrcamento({
+      cliente: campoCliente.value,
+      observacao: campoObservacao.value,
+      itens: carrinho.map((item) => ({
+        codigo: item.codigo,
+        modalidade: item.modalidade,
+        quantidade: item.quantidade,
+      })),
+      desconto: desconto
+        ? { tipo: desconto.tipo, valor: desconto.valor, motivo: desconto.motivo, autorizacao: desconto.autorizacao }
+        : null,
+    });
+
+    carrinho = [];
+    desconto = null;
+    campoCliente.value = "";
+    campoObservacao.value = "";
+    salvarCarrinho();
+
+    document.getElementById("resultado-orcamento").replaceChildren(
+      el("div", { class: "sucesso" },
+        el("p", {}, el("strong", {}, `Orçamento nº ${orcamento.id} gerado`),
+          ` · total ${formatarReais(orcamento.total_centavos)}`),
+        el("p", { class: "fraco pequeno" }, `Atendido por ${orcamento.atendente.nome} (cód. ${orcamento.atendente.codigo})`),
+        el("div", { class: "linha-acoes" },
+          botaoImprimir(orcamento.id, "botao botao-principal", [icone("impressora"), "Imprimir cupom"]),
+          botaoPdf(orcamento.id, "botao botao-secundario", [icone("documento"), "Abrir PDF"])),
+      ),
+    );
+    await depoisDeGerar(orcamento);
+  } catch (erro) {
+    const mensagem = erroDoPrograma(erro);
+    if (/autorização do desconto venceu/i.test(mensagem)) {
+      desconto = null;
+      desenharOrcamento();
+    }
+    aviso(mensagem, true);
+  } finally {
+    botao.disabled = carrinho.length === 0;
+  }
+}
+
+// Preferências da impressão (carregadas no início e atualizadas em Configurações)
+let preferenciasTela = { impressoraCupom: "", imprimirAoGerar: true };
+
+// Com impressora térmica: imprime o cupom sozinho. Sem: abre o PDF.
+async function depoisDeGerar(orcamento) {
+  if (preferenciasTela.impressoraCupom && preferenciasTela.imprimirAoGerar) {
+    try {
+      const resultado = await window.loja.imprimir(orcamento.id);
+      aviso(`Impresso: ${resultado.cupons.join(" + ").toLowerCase()}.`);
+    } catch (erro) {
+      aviso(`O orçamento foi salvo, mas não imprimiu: ${erroDoPrograma(erro)}`, true);
+    }
+  } else if (orcamento.tipo !== "televenda") {
+    const arquivo = await window.loja.abrirPdf(orcamento.id);
+    aviso(`PDF salvo em ${arquivo}`);
+  }
+}
+
+function botaoPdf(id, classe, conteudo) {
+  const botao = el("button", { type: "button", class: classe }, conteudo);
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try {
+      const arquivo = await window.loja.abrirPdf(id);
+      aviso(`PDF salvo em ${arquivo}`);
+    } catch (erro) {
+      aviso(erroDoPrograma(erro), true);
+    } finally {
+      botao.disabled = false;
+    }
+  });
+  return botao;
+}
+
+function botaoImprimir(id, classe, conteudo) {
+  const botao = el("button", { type: "button", class: classe }, conteudo);
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try {
+      const resultado = await window.loja.imprimir(id);
+      if (resultado && resultado.termica) aviso(`Impresso: ${resultado.cupons.join(" + ").toLowerCase()}.`);
+    } catch (erro) {
+      aviso(erroDoPrograma(erro), true);
+    } finally {
+      botao.disabled = false;
+    }
+  });
+  return botao;
+}
+
+async function limparOrcamento() {
+  if (carrinho.length === 0) return;
+  const ok = await confirmarAcao({ titulo: "Limpar o orçamento?", descricao: "Todos os itens deste orçamento serão apagados.", botao: "Limpar", perigo: true });
+  if (!ok) return;
+  carrinho = [];
+  desconto = null;
+  document.getElementById("resultado-orcamento").replaceChildren();
+  salvarCarrinho();
+}
+
+// =====================================================================
+// 8. HISTÓRICO (orçamentos deste computador)
+// =====================================================================
+
+function linhaVazia(colunas, texto) {
+  return el("tr", { class: "tabela-vazia" }, el("td", { colSpan: colunas }, texto));
+}
+
+// orçamentos marcados para apagar (caixinhas do Histórico)
+let historicoMarcados = new Set();
+let historicoIds = [];
+
+function atualizarMarcados() {
+  document.getElementById("botao-apagar-selecionados").disabled = historicoMarcados.size === 0;
+  document.getElementById("botao-apagar-selecionados").textContent =
+    historicoMarcados.size ? `Apagar ${plural(historicoMarcados.size, "selecionado", "selecionados")}` : "Apagar selecionados";
+  const todos = document.getElementById("marcar-todos");
+  todos.checked = historicoIds.length > 0 && historicoMarcados.size === historicoIds.length;
+  todos.indeterminate = historicoMarcados.size > 0 && historicoMarcados.size < historicoIds.length;
+}
+
+function marcarTodosDoHistorico(marcar) {
+  historicoMarcados = marcar ? new Set(historicoIds) : new Set();
+  document.querySelectorAll("#tabela-orcamentos input[type=checkbox]").forEach((c) => { c.checked = marcar; });
+  atualizarMarcados();
+}
+
+// Apagar do histórico: só o proprietário, com código + senha na hora. ids = lista ou "todos".
+async function apagarDoHistorico(ids) {
+  const quantos = ids === "todos" ? historicoIds.length : ids.length;
+  if (quantos === 0) { aviso("O histórico já está vazio."); return; }
+  const resultado = await pedirCredenciais({
+    titulo: ids === "todos" ? "Apagar todo o histórico?" : `Apagar ${plural(quantos, "orçamento", "orçamentos")}?`,
+    descricao: `${ids === "todos" ? "Todos os orçamentos e pedidos deste computador" : plural(quantos, "orçamento/pedido marcado", "orçamentos/pedidos marcados")} somem do Histórico e não dá para desfazer. Os PDFs já salvos em Documentos continuam lá. Só proprietário: digite o código e a senha.`,
+    botao: "Apagar",
+    confirmar: (credenciais) => window.loja.apagarOrcamentos(ids, credenciais),
+  });
+  if (!resultado) return;
+  historicoMarcados = new Set();
+  aviso(`${plural(resultado.apagados, "orçamento apagado", "orçamentos apagados")} do histórico.`);
+  carregarHistorico();
+}
+
+async function carregarHistorico() {
+  const orcamentos = await window.loja.listarOrcamentos();
+  historicoIds = orcamentos.map((o) => o.id);
+  historicoMarcados = new Set([...historicoMarcados].filter((id) => historicoIds.includes(id)));
+  atualizarMarcados();
+  document.getElementById("tabela-orcamentos").replaceChildren(
+    ...(orcamentos.length === 0
+      ? [linhaVazia(10, "Nenhum orçamento ainda.")]
+      : orcamentos.map((o) =>
+          el("tr", {},
+            el("td", { class: "coluna-marcar" }, el("input", {
+              type: "checkbox", checked: historicoMarcados.has(o.id), "aria-label": `Marcar o nº ${o.id}`,
+              onchange: (e) => { if (e.target.checked) historicoMarcados.add(o.id); else historicoMarcados.delete(o.id); atualizarMarcados(); },
+            })),
+            el("td", {}, el("strong", {}, `#${o.id}`)),
+            el("td", {}, o.tipo === "televenda"
+              ? el("span", { class: "etiqueta destaque" }, "Televendas")
+              : el("span", { class: "etiqueta" }, "Balcão")),
+            el("td", { class: "fraco" }, formatarData(o.criado_em)),
+            el("td", {}, o.cliente || el("span", { class: "fraco" }, "—")),
+            el("td", {}, o.atendente ? `${o.atendente.nome} (${o.atendente.codigo})` : el("span", { class: "fraco" }, "—")),
+            el("td", { class: "num" }, o.itens.length),
+            el("td", {}, o.desconto
+              ? el("span", { class: "etiqueta destaque", title: o.desconto.motivo || "" },
+                  `− ${formatarReais(o.desconto.centavos)} · ${o.desconto.autorizado_por}`)
+              : el("span", { class: "fraco" }, "—")),
+            el("td", { class: "num" }, el("strong", {}, formatarReais(o.total_centavos))),
+            el("td", { class: "num" },
+              botaoPdf(o.id, "botao-link", "PDF"),
+              " · ",
+              botaoImprimir(o.id, "botao-link", "Imprimir")),
+          ))),
+  );
+}

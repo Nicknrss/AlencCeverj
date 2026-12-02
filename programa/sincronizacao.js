@@ -1,11 +1,15 @@
 // Mantém o catálogo do programa igual ao do GitHub, com uma cópia local para quando faltar internet.
+// Não usa a API do GitHub: só o mesmo endereço que o "git" usa e os arquivos "raw".
 //
-// Como funciona (a cada X minutos, ao abrir o programa e no botão "Conferir agora"):
-//   1. baixa o data/versao.json (arquivo pequeno, com o "sha256" = impressão digital do catálogo);
-//   2. se o sha256 é o mesmo da cópia local, não baixa nada;
-//   3. se mudou, baixa o data/produtos_e_precos.json, confere se a impressão digital bate
-//      e se o catálogo passa nas regras (catalogo.js) — só então troca a cópia local.
-// Sem internet ou com catálogo com erro, o programa continua com a última cópia boa.
+// A cada conferência (de minuto em minuto, ao abrir, ao voltar para a janela e no botão "Conferir agora"):
+//   1. pergunta ao GitHub qual é o último commit da main (github.com/<repo>.git/info/refs).
+//      Esse endereço NÃO tem cache: a resposta é sempre a de agora;
+//   2. se é o mesmo commit da última conferência, não baixa nada;
+//   3. se mudou, baixa o data/versao.json DAQUELE commit (raw.githubusercontent.com/<repo>/<commit>/...).
+//      Arquivo de um commit específico nunca muda, então o cache do GitHub não atrapalha;
+//   4. se a impressão digital (sha256) é diferente da cópia local, baixa o catálogo do mesmo commit,
+//      confere a impressão digital e as regras (catalogo.js) e só então troca a cópia local.
+// Sem internet, ou com catálogo com erro, o programa continua com a última cópia boa.
 
 "use strict";
 
@@ -13,14 +17,27 @@ const fs = require("node:fs");
 const path = require("node:path");
 const catalogo = require("./catalogo.js");
 
+// Lê a resposta do info/refs (formato "pkt-line" do git) e acha o commit do ramo.
+function commitDoRamo(texto, ramo) {
+  const procurado = `refs/heads/${ramo}`;
+  for (const linha of texto.split("\n")) {
+    const achado = linha.match(/([0-9a-f]{40}) (refs\/heads\/[^\s\0]+)/);
+    if (achado && achado[2] === procurado) return achado[1];
+  }
+  return null;
+}
+
 class Sincronizacao {
-  constructor({ urlBase, pastaCopia, pastaEmbutida, aoMudar }) {
-    this.urlBase = urlBase.replace(/\/+$/, "");
+  constructor({ urlGit, urlRaw, ramo = "main", pastaCopia, pastaEmbutida, aoMudar }) {
+    this.urlGit = urlGit.replace(/\/+$/, "");    // ex.: https://github.com/Nicknrss/AlencCeverj.git
+    this.urlRaw = urlRaw.replace(/\/+$/, "");    // ex.: https://raw.githubusercontent.com/Nicknrss/AlencCeverj
+    this.ramo = ramo;
     this.pastaCopia = pastaCopia;          // cópia local (atualizada a cada mudança)
     this.pastaEmbutida = pastaEmbutida;    // catálogo que vem junto com o programa (1ª vez sem internet)
     this.aoMudar = aoMudar || (() => {});
     this.dados = null;
     this.versao = null;
+    this.commitConferido = null;
     this.estado = { situacao: "iniciando", origem: null, conferidoEm: null, mensagem: "" };
     this.conferindo = null;
     this.temporizador = null;
@@ -66,16 +83,30 @@ class Sincronizacao {
     gravar("versao.json", `${JSON.stringify(versao, null, 2)}\n`);
   }
 
+  // Catálogo que o próprio programa acabou de enviar ao GitHub: já vale, sem esperar a próxima conferência.
+  aceitar(texto, versao, commit) {
+    const bruto = Buffer.from(texto, "utf8");
+    this.salvarCopia(bruto, versao);
+    this.dados = JSON.parse(texto);
+    this.versao = { ...versao, sha256: catalogo.sha256(bruto) };
+    this.commitConferido = commit;
+    this.estado.origem = "github";
+    this.mudarEstado("atualizado", "Catálogo enviado ao GitHub.", true);
+  }
+
   // ---------- GitHub ----------
 
-  async baixar(nome) {
-    // ?t= e no-store: pede sempre a versão nova, sem cache do caminho
-    const resposta = await fetch(`${this.urlBase}/${nome}?t=${Date.now()}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!resposta.ok) throw new Error(`GitHub respondeu ${resposta.status} para ${nome}`);
+  async baixar(url) {
+    const resposta = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (!resposta.ok) throw new Error(`GitHub respondeu ${resposta.status}`);
     return Buffer.from(await resposta.arrayBuffer());
+  }
+
+  async ultimoCommit() {
+    const texto = (await this.baixar(`${this.urlGit}/info/refs?service=git-upload-pack`)).toString("latin1");
+    const commit = commitDoRamo(texto, this.ramo);
+    if (!commit) throw new Error(`o ramo "${this.ramo}" não existe no repositório`);
+    return commit;
   }
 
   conferir() {
@@ -85,9 +116,12 @@ class Sincronizacao {
   }
 
   async conferirAgora() {
+    let commit;
     let versaoRemota;
     try {
-      versaoRemota = JSON.parse((await this.baixar("versao.json")).toString("utf8"));
+      commit = await this.ultimoCommit();
+      if (commit === this.commitConferido) return this.mudarEstado("atualizado", "Os preços estão iguais aos do GitHub.");
+      versaoRemota = JSON.parse((await this.baixar(`${this.urlRaw}/${commit}/data/versao.json`)).toString("utf8"));
     } catch (erro) {
       return this.mudarEstado("offline", `Sem conexão com o GitHub (${erro.message}). Usando a cópia salva no computador.`);
     }
@@ -95,18 +129,19 @@ class Sincronizacao {
     // Igual ao que já temos: não baixa de novo. Exceção: se o que temos é só o catálogo que veio
     // junto com o programa, baixa uma vez para ficar com a cópia salva no computador.
     if (this.versao && versaoRemota.sha256 === this.versao.sha256 && this.estado.origem !== "embutida") {
+      this.commitConferido = commit;
       return this.mudarEstado("atualizado", "Os preços estão iguais aos do GitHub.");
     }
 
     let bruto;
     try {
-      bruto = await this.baixar("produtos_e_precos.json");
+      bruto = await this.baixar(`${this.urlRaw}/${commit}/data/produtos_e_precos.json`);
     } catch (erro) {
       return this.mudarEstado("offline", `Não consegui baixar o catálogo (${erro.message}).`);
     }
     if (catalogo.sha256(bruto) !== versaoRemota.sha256) {
-      // o GitHub ainda está espalhando a versão nova; na próxima conferência vem certo
-      return this.mudarEstado("aguardando", "Tem preço novo no GitHub chegando. Confiro de novo em instantes.");
+      // alguém mudou o catálogo e o GitHub Actions ainda está atualizando o versao.json (leva ~1 minuto)
+      return this.mudarEstado("aguardando", "Tem preço novo no GitHub sendo conferido. Confiro de novo em instantes.");
     }
 
     let dados;
@@ -124,6 +159,7 @@ class Sincronizacao {
     const primeiraVez = this.dados === null;
     this.dados = dados;
     this.versao = versaoRemota;
+    this.commitConferido = commit;
     this.estado.origem = "github";
     return this.mudarEstado("atualizado", primeiraVez ? "Preços baixados do GitHub." : "Preços novos baixados do GitHub.", true);
   }
@@ -138,6 +174,7 @@ class Sincronizacao {
     return {
       ...this.estado,
       versao: this.versao,
+      commit: this.commitConferido,
       totalProdutos: this.dados ? this.dados.produtos.length : 0,
     };
   }
@@ -145,6 +182,11 @@ class Sincronizacao {
   iniciar(intervaloMs) {
     this.carregarCopia();
     this.conferir();
+    this.mudarIntervalo(intervaloMs);
+  }
+
+  mudarIntervalo(intervaloMs) {
+    clearInterval(this.temporizador);
     this.temporizador = setInterval(() => this.conferir(), intervaloMs);
   }
 
@@ -153,4 +195,4 @@ class Sincronizacao {
   }
 }
 
-module.exports = { Sincronizacao };
+module.exports = { Sincronizacao, commitDoRamo };

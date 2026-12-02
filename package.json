@@ -1,0 +1,13 @@
+{
+  "name": "alencceverj",
+  "version": "2.0.0",
+  "description": "Atalhos para rodar o programa a partir da pasta principal (o programa de verdade fica em programa/).",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm --prefix programa install --no-fund --no-audit",
+    "start": "npm --prefix programa start",
+    "test": "npm --prefix programa test",
+    "dist": "npm --prefix programa run dist",
+    "conferir": "node ferramentas/conferir-catalogo.js"
+  }
+}

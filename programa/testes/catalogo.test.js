@@ -74,3 +74,25 @@ test("sem preço de unidade não existe unidade comércio (regra da Coca KS)", (
   assert.equal(dados.produtos[0].precos.unidade_comercio, null);
   assert.deepEqual(catalogo.validar(dados), []);
 });
+
+test("campos do cadastro detalhado: marca, volume, código de barras e observação", () => {
+  const dados = { produtos: [produto()] };
+  catalogo.aplicarProduto(dados, {
+    codigo: catalogo.proximoCodigo(dados), nome: "Água Crystal 500ml", marca: "Crystal", volume: "500ml",
+    categoria: "Água", codigo_barras: "7894900530001", observacao: "Sem gás", embalagem: { tipo: "Fardo", quantidade: 12 },
+    precos: { unidade: 2.5, embalagem: 24, embalagem_comercio: 21, unidade_comercio: null },
+  }, { novo: true });
+  const agua = dados.produtos[1];
+  assert.equal(agua.codigo, "0002");
+  assert.deepEqual(Object.keys(agua), ["codigo", "nome", "marca", "categoria", "volume", "codigo_barras", "embalagem", "ativo", "precos", "observacao"]);
+  assert.equal(agua.precos.unidade_comercio, 1.75);
+
+  // código de barras com letra ou repetido
+  assert.throws(() => catalogo.aplicarProduto(dados, { ...agua, codigo: "0003", codigo_barras: "7894900530001" }, { novo: true }), /código de barras repetido/);
+  assert.throws(() => catalogo.aplicarProduto(dados, { ...agua, codigo_barras: "123" }, { novo: false }), /8 a 14 números/);
+
+  // campo opcional vazio some do JSON
+  catalogo.aplicarProduto(dados, { ...agua, marca: "  ", observacao: "" }, { novo: false });
+  assert.ok(!("marca" in dados.produtos[1]));
+  assert.ok(!("observacao" in dados.produtos[1]));
+});
