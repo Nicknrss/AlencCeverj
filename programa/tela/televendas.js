@@ -12,7 +12,7 @@
 const CHAVE_TELEVENDA = "televenda-em-andamento";
 const PEDIDO_VAZIO = () => ({
   cliente: "", telefone: "", endereco: "", numero: "", bairro: "", complemento: "", referencia: "",
-  pagamento: "pix", trocoPara: "", taxa: "", observacao: "", itens: [],   // itens: [{ codigo, modalidade, quantidade }]
+  pagamento: "pix", trocoPara: "", taxa: "", observacao: "", roboId: null, itens: [],   // itens: [{ codigo, modalidade, quantidade }]
 });
 
 let televenda = carregarTelevenda();
@@ -229,6 +229,47 @@ async function pedirParaLimparTelevenda() {
   limparTelevenda();
 }
 
+// ---------- pedidos do robô do WhatsApp ----------
+// Já confirmados pelo cliente e aprovados no painel do robô. "Puxar" preenche o formulário para conferir e emitir.
+
+async function abrirPedidosDoRobo() {
+  const pedidos = await window.loja.pedidosDoRobo();
+  const modal = abrirModal({
+    titulo: "Pedidos do WhatsApp",
+    descricao: pedidos.length ? "Confirmados pelo cliente e aprovados. Escolha um para preencher o Televendas." : "Nenhum pedido aprovado esperando.",
+    corpo: el("div", { class: "lista-pedidos" }, pedidos.map((p) => el("article", { class: "pedido" },
+      el("div", { class: "pedido-topo" }, el("strong", {}, `WhatsApp nº ${p.id} · ${p.cliente}`), el("strong", {}, formatarReais(p.subtotal_centavos + (p.taxa_centavos || 0)))),
+      el("div", { class: "fraco pequeno" }, p.entrega.tipo === "entrega" ? p.entrega.endereco : "Retirada na loja"),
+      el("div", { class: "fraco pequeno" }, p.itens.map((i) => `${i.quantidade}× ${i.nome}`).join(", ")),
+      el("div", { class: "pedido-acoes" }, el("button", { type: "button", class: "botao-link", onclick: () => puxarDoRobo(p, modal) }, "Puxar para o Televendas"))))),
+    acoes: [{ texto: "Fechar" }],
+  });
+}
+
+async function puxarDoRobo(p, modal) {
+  if (televenda.itens.length || televenda.cliente) {
+    const ok = await confirmarAcao({ titulo: "Trocar o pedido em andamento?", descricao: "O pedido que está no formulário será apagado.", botao: "Trocar", perigo: true });
+    if (!ok) return;
+  }
+  const emReais = (centavos) => (centavos ? reaisParaCampo(centavos / 100) : "");
+  const e = p.entrega;
+  limparTelevenda();
+  televenda = {
+    ...PEDIDO_VAZIO(), roboId: p.id, cliente: p.cliente, telefone: p.telefone.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3"),
+    endereco: (e.tipo === "entrega" ? e.endereco : "Retirada na loja").slice(0, 150), pagamento: e.pagamento || "pix",
+    trocoPara: emReais(e.troco_para_centavos), taxa: emReais(p.taxa_centavos),
+    observacao: [`Pedido do WhatsApp nº ${p.id}`, e.endereco && e.endereco.length > 150 ? `Endereço completo: ${e.endereco}` : ""].filter(Boolean).join(". "),
+    itens: p.itens.map(({ codigo, modalidade, quantidade }) => ({ codigo, modalidade, quantidade })),
+  };
+  guardarTelevenda();
+  delete document.getElementById("televenda-formulario").dataset.montado;
+  abrirTelaTelevendas();
+  modal.fechar();
+  // o cliente aprovou um valor; se o preço mudou de lá para cá, quem atende precisa saber
+  if (totaisDaTelevenda().subtotal !== p.subtotal_centavos) aviso(`Atenção: o cliente aprovou ${formatarReais(p.subtotal_centavos)} em produtos e o preço mudou.`, true);
+  else aviso("Pedido preenchido. Confira e emita.");
+}
+
 // ---------- emitir ----------
 
 async function emitirPedido() {
@@ -249,7 +290,10 @@ async function emitirPedido() {
         pagamento: televenda.pagamento, trocoPara: lerReais(televenda.trocoPara), taxa: lerReais(televenda.taxa),
       },
     });
+    const { roboId } = televenda;
     limparTelevenda();
+    // veio do WhatsApp: tira da lista do robô (o pedido já está salvo aqui, então um erro só avisa)
+    if (roboId) await window.loja.roboRecebido(roboId).catch((erro) => aviso(`Pedido salvo, mas ele ainda aparece na lista do WhatsApp: ${erroDoPrograma(erro)}`, true));
     try {
       const resultado = await window.loja.imprimir(pedido.id);
       aviso(`Pedido nº ${pedido.id} emitido${resultado.termica ? ": comanda e nota impressas" : ""}.`);

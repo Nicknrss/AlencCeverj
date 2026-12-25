@@ -41,6 +41,11 @@ contextBridge.exposeInMainWorld("loja", {
   abrirPdf: pedir("orcamentos:pdf"),
   imprimir: pedir("orcamentos:imprimir"),
 
+  // robô do WhatsApp
+  pedidosDoRobo: pedir("robo:pedidos"),
+  roboRecebido: pedir("robo:recebido"),
+  salvarRobo: pedir("robo:salvar"),
+
   // configurações
   obterPreferencias: pedir("preferencias:obter"),
   salvarPreferencias: pedir("preferencias:salvar"),

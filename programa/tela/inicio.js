@@ -60,6 +60,7 @@ document.getElementById("estado-catalogo").addEventListener("click", conferirAgo
 document.getElementById("botao-novo-produto").addEventListener("click", () => abrirEditorProduto(null));
 document.getElementById("botao-lista").addEventListener("click", () => abrirLista(null));
 document.getElementById("botao-novo-pedido").addEventListener("click", pedirParaLimparTelevenda);
+document.getElementById("botao-pedidos-robo").addEventListener("click", () => abrirPedidosDoRobo().catch((erro) => aviso(erroDoPrograma(erro), true)));
 document.getElementById("filtro-pedidos").addEventListener("change", () => carregarPedidosDoDia().catch(() => {}));
 document.getElementById("botao-apagar-selecionados").addEventListener("click", () => apagarDoHistorico([...historicoMarcados]));
 document.getElementById("botao-apagar-historico").addEventListener("click", () => apagarDoHistorico("todos"));

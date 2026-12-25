@@ -263,6 +263,7 @@ async function cartaoFuncionarios(admin, preferencias) {
           ))))),
     ),
     cartaoPix(preferencias),
+    cartaoRobo(preferencias),
     cartaoGithub(preferencias),
   );
 }
@@ -294,6 +295,28 @@ function cartaoPix(preferencias) {
     el("div", { class: "linha-acoes" },
       el("button", { type: "button", class: "botao botao-principal", onclick: salvar }, "Salvar Pix"),
       el("span", { class: "fraco pequeno" }, "Deixe a chave vazia para não imprimir Pix.")));
+}
+
+function cartaoRobo(preferencias) {
+  const endereco = el("input", { class: "campo", type: "text", maxLength: 200, value: preferencias.robo.endereco, placeholder: "http://192.168.0.10:3210" });
+  const chave = el("input", { class: "campo", type: "password", autocomplete: "off", placeholder: preferencias.robo.chaveConfigurada ? "Já configurada (deixe vazio para manter)" : "Cole a chave do painel do robô" });
+  const salvar = async () => {
+    try {
+      const { esperando } = await window.loja.salvarRobo({ endereco: endereco.value, chave: chave.value });
+      chave.value = "";
+      aviso(esperando === null ? "Robô do WhatsApp desligado." : `Robô conectado. Pedidos esperando: ${esperando}.`);
+    } catch (erro) {
+      aviso(erroDoPrograma(erro), true);
+    }
+  };
+  return cartao("Robô do WhatsApp",
+    el("p", {}, "Os pedidos aprovados no robô aparecem no Televendas, em \"Pedidos do WhatsApp\". O endereço e a chave estão em Ajustes, no painel do robô."),
+    el("div", { class: "grade" },
+      rotulo("Endereço do robô", endereco, { classe: "c3" }),
+      rotulo("Chave", chave, { classe: "c3" })),
+    el("div", { class: "linha-acoes" },
+      el("button", { type: "button", class: "botao botao-principal", onclick: salvar }, "Salvar e testar"),
+      el("span", { class: "fraco pequeno" }, "Deixe o endereço vazio para desligar.")));
 }
 
 function cartaoPrimeiroProprietario() {

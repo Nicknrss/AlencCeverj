@@ -37,6 +37,7 @@
       "cupom.js",
       "pix.js",
       "impressao.js",
+      "robo.js",
       "configuracao.json",
       "package.json",
       "tela/**/*"

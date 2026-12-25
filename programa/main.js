@@ -6,6 +6,7 @@
 //   orcamentos.js     → orçamentos e pedidos de televendas salvos no computador + página do PDF
 //   cupom.js / pix.js → cupom da impressora térmica (nota do cliente e comanda de entrega) com Pix
 //   impressao.js      → manda o cupom direto para a impressora térmica
+//   robo.js           → busca os pedidos aprovados no robô do WhatsApp (Televendas)
 //   preferencias.js   → tema, loja, intervalo, impressora, Pix e token (Configurações)
 //   atualizacao.js    → procura versão nova do programa no GitHub ao abrir
 //
@@ -26,6 +27,7 @@ const { Atualizacao } = require("./atualizacao.js");
 const cupom = require("./cupom.js");
 const { pixDoOrcamento, montarPix } = require("./pix.js");
 const { enviarRaw } = require("./impressao.js");
+const { RoboWhatsapp } = require("./robo.js");
 
 const configuracao = JSON.parse(fs.readFileSync(path.join(__dirname, "configuracao.json"), "utf8"));
 const REPOSITORIO = configuracao.repositorio;
@@ -43,6 +45,7 @@ let seguranca;
 let preferencias;
 let escrita;
 let atualizacao;
+let robo;
 
 // ALENC_PASTA_DADOS: pasta separada para testar sem misturar com os dados de verdade.
 if (process.env.ALENC_PASTA_DADOS) app.setPath("userData", process.env.ALENC_PASTA_DADOS);
@@ -76,6 +79,7 @@ function iniciar() {
   );
   nativeTheme.themeSource = TEMA_ELECTRON[preferencias.obter().tema];
 
+  robo = new RoboWhatsapp({ obter: () => preferencias.robo() });
   orcamentos = new Orcamentos(path.join(pasta, "orcamentos.json"));
   seguranca = new Seguranca(path.join(pasta, "seguranca.json"));
   escrita = new EscritaGithub({ repositorio: REPOSITORIO, ramo: RAMO, obterToken: () => preferencias.token() });
@@ -199,6 +203,15 @@ function registrarPontes() {
     return arquivo;
   });
   ponte("orcamentos:imprimir", (id) => imprimirCupons(buscarOrcamento(id)));
+
+  // pedidos do robô do WhatsApp
+  ponte("robo:pedidos", () => robo.pedidos());
+  ponte("robo:recebido", (id) => robo.recebido(id));
+  ponte("robo:salvar", async (dados) => {
+    seguranca.exigir("proprietario");
+    const salvas = preferencias.salvarRobo(dados || {});
+    return { ...salvas.robo, esperando: preferencias.robo() ? (await robo.pedidos()).length : null };
+  });
 
   // configurações
   ponte("preferencias:obter", () => ({

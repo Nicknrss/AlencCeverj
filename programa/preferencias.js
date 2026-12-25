@@ -9,6 +9,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { limparEndereco } = require("./robo.js");
+
 const TEMAS = ["sistema", "claro", "escuro"];
 
 class Preferencias {
@@ -48,6 +50,8 @@ class Preferencias {
         nome: (salvas.pix && salvas.pix.nome) || "",
         cidade: (salvas.pix && salvas.pix.cidade) || "",
       },
+      // robô do WhatsApp: a chave não vai para a tela, só se existe
+      robo: { endereco: (salvas.robo && salvas.robo.endereco) || "", chaveConfigurada: Boolean(salvas.robo) },
     };
   }
 
@@ -78,6 +82,37 @@ class Preferencias {
     if ("imprimirAoGerar" in mudancas) dados.imprimirAoGerar = Boolean(mudancas.imprimirAoGerar);
     this.gravar(dados);
     return this.obter();
+  }
+
+  // ---------- robô do WhatsApp ----------
+
+  // Endereço vazio desliga. Chave vazia mantém a que já estava. (Só o proprietário; quem chama confere.)
+  salvarRobo({ endereco, chave }) {
+    const dados = this.ler();
+    if (!String(endereco || "").trim()) {
+      delete dados.robo;
+    } else {
+      const novo = { endereco: limparEndereco(endereco), chave: dados.robo && dados.robo.chave };
+      const limpa = String(chave || "").trim();
+      if (limpa) {
+        if (!this.cripto.disponivel()) throw new Error("O Windows não liberou a criptografia para guardar a chave.");
+        novo.chave = this.cripto.cifrar(limpa).toString("base64");
+      }
+      if (!novo.chave) throw new Error("Cole a chave que aparece em Ajustes, no painel do robô.");
+      dados.robo = novo;
+    }
+    this.gravar(dados);
+    return this.obter();
+  }
+
+  robo() {
+    const { robo } = this.ler();
+    if (!robo) return null;
+    try {
+      return { endereco: robo.endereco, chave: this.cripto.decifrar(Buffer.from(robo.chave, "base64")) };
+    } catch {
+      return null;   // chave de outro usuário/computador: precisa configurar de novo
+    }
   }
 
   // ---------- token do GitHub ----------
