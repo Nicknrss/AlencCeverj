@@ -14,6 +14,7 @@ const { Atendimento } = require("./atendimento.js");
 const { Acesso } = require("./acesso.js");
 const { FilaCaixa } = require("./caixa.js");
 const { Estoque } = require("./estoque.js");
+const { Funcionarios } = require("./funcionarios.js");
 const { CanalQrCode } = require("./canais/qrcode.js");
 const { CanalOficial } = require("./canais/oficial.js");
 const { criarServidor } = require("./servidor.js");
@@ -60,7 +61,7 @@ function criarRobo({ nomeLoja, pastaDados, pastaWhisper = path.join(RAIZ, "whisp
   }
 
   const robo = {
-    loja, banco, opcoes, catalogo, atendimento, acesso: new Acesso(banco), caixa: new FilaCaixa(banco), estoque: new Estoque(banco),
+    loja, banco, opcoes, catalogo, atendimento, acesso: new Acesso(banco), caixa: new FilaCaixa(banco), estoque: new Estoque(banco), funcionarios: new Funcionarios(banco),
 
     async trocarCanal() {
       if (canal) await canal.parar();

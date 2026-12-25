@@ -215,6 +215,13 @@ function criarServidor(robo) {
       if (caminho === "/programa/sair") { acesso.sair(String(corpo.token || "")); return responder(res, 200); }
       return responder(res, 200, acesso.entrarPeloPrograma(corpo));
     }
+    if (caminho === "/programa/funcionarios") {
+      if (req.method === "GET") return responder(res, 200, robo.funcionarios.ler());
+      if (req.method !== "POST") throw new Recusado(404, "Não existe.");
+      const nova = robo.funcionarios.salvar(await corpoDoPrograma(req));
+      if (!nova) throw new Recusado(409, "O cadastro mudou em outro computador.");
+      return responder(res, 200, nova);
+    }
     if (caminho === "/programa/estoque" || caminho.startsWith("/programa/estoque/")) return estoque(req, res, caminho);
     if (caminho === "/programa/caixa" || caminho.startsWith("/programa/caixa/")) return filaDoCaixa(req, res, caminho);
     const achou = req.method === "POST" && caminho.match(/^\/programa\/pedidos\/(\d+)\/recebido$/);

@@ -25,6 +25,10 @@ Pontos combinados na conversa com o João. ✅ = feito · ❓ = falta decidir/te
 
 ## Pronto para a próxima versão (ainda não lançado)
 
+- [x] **Funcionários iguais em todos os computadores** (`funcionarios.js`): a lista fica no computador do chatbot; cada programa guarda uma cópia para funcionar sem rede.
+- [x] **Acesso de casa** para o dono e o suporte, pelo endereço `https://` da loja (passo a passo no README).
+- [ ] ❓ Escolher o domínio e criar o túnel no computador da loja.
+- [x] **Procura versão nova a cada hora**, além de ao abrir.
 - [x] **Relatório diário das 00:00 às 23:59**: fecha sozinho à meia-noite e fica guardado no computador do chatbot (ou servidor), só para o dono (Área do dono > Dias fechados e painel web). O dinheiro conta no dia em que foi pago.
 - [x] **Funcionário com mais de uma função** (caixa, vendedor, galpão…).
 - [x] **Procurou e não achou**: cadastra o produto na hora, com o nome digitado e os parecidos para comparar.

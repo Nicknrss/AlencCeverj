@@ -1,6 +1,6 @@
 // Atualização automática do PROGRAMA (não dos preços: preços são a sincronizacao.js).
 //
-// Ao abrir o programa (e a cada 6 horas, e no botão "Procurar agora" em Configurações),
+// Ao abrir o programa (e a cada hora, e no botão "Procurar agora" em Configurações),
 // procura um Release mais novo no GitHub. Se achar, baixa sozinho em segundo plano e avisa:
 // "Versão X pronta — Reiniciar e atualizar". Se a pessoa não reiniciar, instala ao fechar o programa.
 //
@@ -10,7 +10,7 @@
 
 "use strict";
 
-const SEIS_HORAS = 6 * 60 * 60 * 1000;
+const UMA_HORA = 60 * 60 * 1000;
 
 class Atualizacao {
   constructor({ app, aoMudar }) {
@@ -64,7 +64,7 @@ class Atualizacao {
     });
 
     this.procurar();
-    setInterval(() => this.procurar(), SEIS_HORAS);
+    setInterval(() => this.procurar(), UMA_HORA);
   }
 
   procurar() {

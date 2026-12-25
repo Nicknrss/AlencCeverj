@@ -12,7 +12,7 @@ const { notaDoPedido, notaDoDia } = require("./chatbot/src/pdf.js");
 
 // livros: { de(pessoa) → o caixa que ela usa neste aparelho, todos() → os deste computador }
 // imprimir: { lista(cupons, pix, opções), orcamento(o) }. No telefone não há impressão (telefone.js tira esses canais).
-function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, imprimir, enviarFechamentos, telefone = false }) {
+function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, imprimir, enviarFechamentos, cadastro, telefone = false }) {
   const canais = {};
   const ponte = (canal, funcao) => { canais[canal] = funcao; };
   const { lista: imprimirLista, orcamento: imprimirCupons } = imprimir;
@@ -54,14 +54,14 @@ function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, pre
   });
 
   // funcionários (área do proprietário)
-  ponte("admin:estado", () => ({ temProprietario: seguranca.temProprietario(), sessao: seguranca.estadoSessao() }));
-  ponte("admin:criarProprietario", (dados) => seguranca.criarProprietario(dados));
+  ponte("admin:estado", () => ({ temProprietario: seguranca.temProprietario(), sessao: seguranca.estadoSessao(), compartilhado: cadastro.dividida(), trocados: seguranca.estadoSessao() ? cadastro.trocados() : [] }));
+  ponte("admin:criarProprietario", (dados) => cadastro.mudar(seguranca, () => seguranca.criarProprietario(dados)));
   ponte("admin:entrar", (credenciais) => seguranca.entrar(credenciais));
   ponte("admin:sair", () => seguranca.sair());
   ponte("admin:listar", () => seguranca.listar());
   ponte("admin:dadosParaCadastro", () => seguranca.dadosParaCadastro());
-  ponte("admin:salvarUsuario", (dados) => seguranca.salvarUsuario(dados));
-  ponte("admin:removerUsuario", (id) => seguranca.removerUsuario(id));
+  ponte("admin:salvarUsuario", (dados) => cadastro.mudar(seguranca, () => seguranca.salvarUsuario(dados)));
+  ponte("admin:removerUsuario", (id) => cadastro.mudar(seguranca, () => seguranca.removerUsuario(id)));
   ponte("descontos:autorizar", (dados) => seguranca.autorizarDesconto(dados));
 
   // tela inicial: quem abre cada parte

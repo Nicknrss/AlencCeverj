@@ -239,9 +239,10 @@ async function cartaoFuncionarios(admin, preferencias) {
       el("button", { type: "button", class: "botao botao-secundario", onclick: fecharAreaProprietario }, "Fechar área")),
     el("section", { class: "cartao" },
       el("div", { class: "cartao-titulo" }, "Funcionários",
-        el("span", { class: "fraco" }, NO_TELEFONE ? "Os mesmos do computador do chatbot." : "Ficam só neste computador."),
+        el("span", { class: "fraco" }, admin.compartilhado || NO_TELEFONE ? "Os mesmos em todos os computadores e telefones da loja." : "Só neste computador. Ligue à loja para valer em todos."),
         el("div", { class: "acoes" },
           el("button", { type: "button", class: "botao botao-secundario", onclick: () => editarFuncionario(null) }, icone("mais"), "Novo funcionário"))),
+      admin.trocados.length ? el("p", { class: "mensagem alerta" }, `Ao ligar à loja, estes códigos já eram de outra pessoa e mudaram: ${admin.trocados.map((t) => `${t.nome}, de ${t.de} para ${t.para}`).join("; ")}. Avise cada um.`) : null,
       el("div", { class: "tabela-rolagem" },
         el("table", { class: "tabela" },
           el("thead", {}, el("tr", {},
@@ -386,7 +387,8 @@ function cartaoPrimeiroProprietario() {
       rotulo("Senha", senha, { classe: "c3", obrigatorio: true, dica: "Pelo menos 4 caracteres." }),
       rotulo("Repita a senha", repetir, { classe: "c3", obrigatorio: true })),
     mensagem,
-    el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-principal", onclick: criar }, icone("cadeado"), "Cadastrar proprietário")));
+    el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-principal", onclick: criar }, icone("cadeado"), "Cadastrar proprietário"),
+      NO_TELEFONE ? null : el("button", { type: "button", class: "botao botao-secundario", onclick: usarChatbotDeOutro }, "A loja já usa em outro computador")));
 }
 
 async function editarFuncionario(usuario) {

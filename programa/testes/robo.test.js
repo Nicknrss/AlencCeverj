@@ -31,6 +31,8 @@ test("mensagens claras quando algo está errado", async () => {
 
 test("endereço é conferido e a chave fica criptografada", () => {
   assert.equal(limparEndereco(" http://192.168.0.10:3210/ajustes "), "http://192.168.0.10:3210");
+  assert.equal(limparEndereco("https://loja.exemplo.com.br/"), "https://loja.exemplo.com.br");
+  for (const e of ["http://loja.exemplo.com.br", "http://200.10.20.30:3210"]) assert.throws(() => limparEndereco(e), /https/);
   for (const ruim of ["", "192.168.0.10", "file:///c:/x"]) assert.throws(() => limparEndereco(ruim), /ndereço/);
   const arquivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "alenc-robo-")), "preferencias.json");
   const cripto = { disponivel: () => true, cifrar: (t) => Buffer.from([...t].reverse().join("")), decifrar: (b) => [...b.toString()].reverse().join("") };

@@ -1,5 +1,7 @@
 # Servidor da loja na internet
 
+> Só para quem não quer depender do computador da loja ligado. O jeito mais simples de acessar de casa está no [README](../README.md#-acessar-de-casa-dono-e-suporte).
+
 > As telas de Vendas, Caixa e Galpão no telefone ainda não funcionam neste servidor: elas usam o computador da loja onde o chatbot roda. Aqui ficam as conversas, a fila do caixa e os relatórios do dono.
 
 Com ele, os programas dos computadores e o celular do dono não dependem da rede da loja. É o mesmo chatbot do programa, sem janela: guarda conversas, pedidos, fila do caixa e fechamentos.

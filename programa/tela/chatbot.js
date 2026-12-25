@@ -88,16 +88,19 @@ function usarChatbotDeOutro() {
   const endereco = el("input", { class: "campo", type: "text", maxLength: 200, placeholder: "http://192.168.0.10:3210" });
   const chave = el("input", { class: "campo", type: "password", autocomplete: "off" });
   abrirModal({
-    titulo: "Usar o chatbot de outro computador",
-    descricao: "No computador do chatbot, abra Ajustes. O endereço está em \"Usar no celular\" e a chave em \"Programa da loja\".",
+    titulo: "Ligar este computador à loja",
+    descricao: "No computador do chatbot, abra o WhatsApp e depois Ajustes. O endereço está em \"Usar no celular\" e a chave em \"Programa da loja\". De casa, use o endereço que começa com https://.",
     corpo: el("div", { class: "formulario" }, el("div", { class: "grade" }, rotulo("Endereço", endereco, { classe: "c6" }), rotulo("Chave", chave, { classe: "c6" }))),
     acoes: [{ texto: "Cancelar" }, {
       texto: "Conectar", principal: true, textoEsperando: "Conectando…",
       aoClicar: async (modal) => {
-        if (!(await garantirAdmin({ permissao: "proprietario", motivo: "Só o proprietário escolhe onde o chatbot funciona." }))) return;
+        const { temProprietario } = await window.loja.estadoAdmin();
+        if (temProprietario && !(await garantirAdmin({ permissao: "proprietario", motivo: "Só o proprietário escolhe onde o chatbot funciona." }))) return;
         await window.loja.salvarRobo({ endereco: endereco.value, chave: chave.value });
         window.loja.sair().catch(() => {});
         modal.fechar();
+        aviso("Ligado à loja. Os funcionários e os pedidos são os mesmos de lá.");
+        if (telaAtual === "configuracoes") abrirTelaConfiguracoes();
       },
     }],
   });

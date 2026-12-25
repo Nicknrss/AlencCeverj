@@ -10,8 +10,12 @@ function limparEndereco(texto) {
   let url;
   try { url = new URL(String(texto || "").trim()); } catch { throw new Error("Endereço do robô inválido. Exemplo: http://192.168.0.10:3210"); }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("O endereço do robô precisa começar com http:// ou https://");
+  // a chave da loja e as senhas passam por aqui: sem https, só dentro da rede da loja
+  if (url.protocol === "http:" && !naRedeDaLoja(url.hostname)) throw new Error("Fora da rede da loja, o endereço precisa começar com https://");
   return url.origin;
 }
+
+const naRedeDaLoja = (nome) => !nome.includes(".") || /\.(local|lan|home|internal)$/.test(nome) || /^(10|127)\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$|^169\.254\.\d+\.\d+$/.test(nome);
 
 class RoboWhatsapp {
   // obter() → { endereco, chave } ou null se não foi configurado
@@ -83,6 +87,16 @@ class RoboWhatsapp {
   }
 
   async pedidoDaLoja(uid) { const r = await this.pedir(`/programa/caixa/pedido/${encodeURIComponent(uid)}`, "GET", undefined, [410]); return r && r.linha; }
+
+  // ---------- funcionários, os mesmos em todos os computadores (funcionarios.js) ----------
+
+  async funcionarios() {
+    const r = await this.pedir("/programa/funcionarios");
+    if (!Array.isArray(r.usuarios) || !Number.isInteger(r.versao)) throw new Error("O endereço respondeu, mas não parece ser o robô.");
+    return r;
+  }
+  // { lista, versao } ou null (outro computador mudou antes)
+  salvarFuncionarios(dados) { return this.pedir("/programa/funcionarios", "POST", dados, [409]); }
 
   // ---------- estoque ----------
 

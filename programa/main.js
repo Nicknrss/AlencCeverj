@@ -27,6 +27,7 @@ const QRCode = require("qrcode");
 const { Sincronizacao } = require("./sincronizacao.js");
 const { EscritaGithub } = require("./github.js");
 const { Seguranca } = require("./seguranca.js");
+const { CadastroDaLoja } = require("./funcionarios.js");
 const { Orcamentos, paginaDoOrcamento } = require("./orcamentos.js");
 const { Preferencias } = require("./preferencias.js");
 const { Atualizacao } = require("./atualizacao.js");
@@ -53,6 +54,7 @@ let janela = null;
 let sincronizacao;
 let orcamentos;
 let seguranca;
+let cadastro;             // os mesmos funcionários em todos os computadores
 let preferencias;
 let escrita;
 let atualizacao;
@@ -119,6 +121,11 @@ function iniciar() {
   setInterval(() => enviarFechamentos().catch(() => { /* tenta de novo */ }), 60000);
   setInterval(() => caixa.sincronizar().catch(() => { /* rede ou chatbot fora do ar: tenta de novo */ }), 20000);
   seguranca = new Seguranca(path.join(pasta, "seguranca.json"));
+  // funcionários iguais em todos os computadores. Quem saiu do cadastro, ou mudou de função, perde o acesso na hora.
+  cadastro = new CadastroDaLoja({ seguranca, robo, dividida: () => chatbot.estado().modo !== null, aoMudar: () => { if (aparelho) aparelho.conferirPessoa(); } });
+  const buscarCadastro = () => cadastro.sincronizar().catch(() => { /* sem rede: vale a cópia daqui */ });
+  setTimeout(buscarCadastro, 3000);
+  setInterval(buscarCadastro, 20000);
   escrita = new EscritaGithub({ repositorio: REPOSITORIO, ramo: RAMO, obterToken: () => preferencias.token() });
   sincronizacao = new Sincronizacao({
     urlGit: URL_GIT,
@@ -131,7 +138,7 @@ function iniciar() {
   });
   atualizacao = new Atualizacao({ app, aoMudar: (estado) => avisarTela("atualizacao:mudou", estado) });
 
-  const partes = { seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, enviarFechamentos };
+  const partes = { seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, enviarFechamentos, cadastro };
   aparelho = criarPontes({ ...partes, imprimir: { lista: imprimirLista, orcamento: imprimirCupons } });
   telefone = new Telefone({
     arquivo: path.join(pasta, "telefones.json"), livros: livrosDeTelefone,
@@ -361,11 +368,15 @@ function registrarPontes() {
     return arquivo;
   });
   ponte("robo:salvar", async (dados) => {
-    seguranca.exigir("proprietario");
+    // programa novo, sem ninguém cadastrado: os funcionários vêm do servidor, e a chave já prova que é da loja
+    if (seguranca.temProprietario()) seguranca.exigir("proprietario");
     if (preferencias.chatbotAqui()) throw new Error("O chatbot está neste computador. Desligue aqui antes de usar o de outro.");
     const salvas = preferencias.salvarRobo(dados || {});
     atualizarPainel();
-    return { ...salvas.robo, esperando: preferencias.robo() ? (await robo.pedidos()).length : null };
+    if (!preferencias.robo()) return { ...salvas.robo, esperando: null };
+    const esperando = (await robo.pedidos()).length;
+    await cadastro.sincronizar();
+    return { ...salvas.robo, esperando };
   });
 
   // aba Chatbot

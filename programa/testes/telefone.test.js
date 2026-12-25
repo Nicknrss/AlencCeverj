@@ -12,6 +12,7 @@ const { Orcamentos } = require("../orcamentos.js");
 const { Caixa } = require("../caixa.js");
 const { Seguranca } = require("../seguranca.js");
 const { Telefone, LivrosDeTelefone } = require("../telefone.js");
+const { CadastroDaLoja } = require("../funcionarios.js");
 
 const CATALOGO = { produtos: [{ codigo: "0001", nome: "Coca-Cola 2L", categoria: "Refrigerante", ativo: true, embalagem: { tipo: "Fardo", quantidade: 9 }, precos: { unidade: 12, embalagem: 90, embalagem_comercio: 82, unidade_comercio: 9.11 } }] };
 const ITENS = [{ codigo: "0001", modalidade: "EMBALAGEM_NORMAL", quantidade: 2 }];
@@ -29,6 +30,7 @@ async function loja(t) {
   const telefone = new Telefone({
     arquivo: path.join(pasta, "telefones.json"), livros,
     partes: {
+      cadastro: new CadastroDaLoja({ seguranca, robo, dividida: () => false }),
       robo, sincronizacao: { dados: CATALOGO, resumo: () => ({ versao: 1 }), conferir: async () => ({}) }, escrita: {}, orcamentos, enviarFechamentos: async () => {},
       caixa: new Caixa({ orcamentos, robo: {}, dividida: () => false, computador: "BALCAO" }), preferencias: { obter: () => prefs }, livros: { todos: () => livros.todos() },
       imprimir: { lista: async (l) => { impressos.push(l[0].nome); }, orcamento: async () => { impressos.push("nota"); } },

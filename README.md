@@ -23,7 +23,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 
 ## ✨ O que o programa faz
 
-> Este texto descreve a próxima versão. A que está em Releases (2.0.0) ainda não tem caixa, galpão, chatbot, estoque nem telefone.
+> Este texto descreve a versão **2.1.0**. A 2.0.0 ainda não tem caixa, galpão, chatbot, estoque, telefone nem acesso de casa.
 
 | Parte | Para quem | Resumo |
 |---|---|---|
@@ -35,6 +35,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 | 🗃️ **Estoque** | Chefia | Entradas, saídas, contagem e aviso de acabando |
 | 🏷️ **Produtos** | Proprietário e Administrativo | Cadastro, preços e códigos de barras |
 | 📱 **Telefone** | Todos | As mesmas telas e regras, liberadas por QR Code |
+| 🏠 **De casa** | Dono e suporte | O programa inteiro, de qualquer lugar, com os dados da loja |
 
 <details open>
 <summary><b>Vendas</b></summary>
@@ -99,6 +100,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 - **Estoque** em fardos e unidades: entrada, saída, contagem, mínimo e histórico de quem lançou. Por enquanto não desconta nem bloqueia a venda.
 - **Produtos**: cadastrar, editar e excluir num rascunho; tudo vai para o GitHub de uma vez. Um cadastro aceita **vários códigos de barras**.
 - **Funcionários com mais de uma função**: a mesma pessoa pode ser caixa, vendedor e galpão. Abre tudo o que cada função abre, uma parte de cada vez, sem digitar a senha de novo.
+- **O mesmo cadastro em todos os computadores**: cadastrou, mudou ou apagou em um, vale nos outros em até 20 segundos, inclusive no de casa.
 </details>
 
 <details open>
@@ -107,7 +109,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 - Impressora térmica, com **QR Code do Pix já com o valor**. Só no computador: o telefone não imprime e abre a nota em PDF.
 - O nome de quem está usando aparece no alto de todas as telas.
 - Preços conferidos a cada minuto, com cópia para trabalhar **sem internet**.
-- Procura versão nova ao abrir e avisa "Reiniciar e atualizar".
+- Procura versão nova no GitHub **ao abrir e a cada hora**, baixa sozinho e avisa "Reiniciar e atualizar".
 - Tema claro, escuro ou igual ao Windows.
 </details>
 
@@ -116,7 +118,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 - **Não emite nota fiscal.** O cupom e o PDF são controle interno.
 - **Não confere o Pix nem o cartão**: quem está no caixa confirma o pagamento.
 - O estoque ainda não trava a venda.
-- O telefone usa a rede da loja. Fora dela, o dono precisa do [servidor na internet](servidor/LEIA-ME.md).
+- Para usar fora da loja, é preciso configurar o [acesso de casa](#-acessar-de-casa-dono-e-suporte) uma vez.
 
 ## 📸 Telas
 
@@ -247,6 +249,26 @@ uma duzia amstel latao
 - O dono vê o relatório de cada dia (00:00 às 23:59) e os fechamentos na **Área do dono** e no painel web (**Vendas**). Para ver fora da loja, veja [`servidor/LEIA-ME.md`](servidor/LEIA-ME.md).
 </details>
 
+## 🏠 Acessar de casa (dono e suporte)
+
+O computador do chatbot guarda os dados da loja. Com um endereço seguro (`https://`) apontando para ele, o dono e o suporte usam o programa ou o telefone de qualquer lugar: relatórios, caixa, galpão, estoque, conversas e funcionários.
+
+**Uma vez, no computador do chatbot** (ele precisa ficar ligado):
+
+1. Tenha um domínio e adicione-o a uma conta da [Cloudflare](https://dash.cloudflare.com).
+2. Em **Networking > Tunnels**, crie um túnel, escolha **Windows** e rode no computador o comando que a página mostra, como administrador.
+3. No túnel, em **Routes > Add route > Published application**, escolha o endereço (ex.: `loja.seudominio.com.br`) e aponte para `http://localhost:3210`.
+4. No programa, em **WhatsApp > Ajustes > Usar no celular**, ponha o endereço `https://…`.
+
+**Em cada computador de fora:** instale o programa, abra **Configurações** e clique em **A loja já usa em outro computador**. Ponha o endereço `https://…` e a chave, que está em **WhatsApp > Ajustes > Programa da loja**. Os funcionários e os dados aparecem sozinhos.
+
+**No telefone:** em **Configurações > Telefones**, use o QR Code "De qualquer lugar".
+
+- **Suporte:** cadastre a pessoa como **Proprietário**, com código e senha próprios. O nome dela fica em tudo o que fizer, e apagar o cadastro tira o acesso à Área do dono.
+- A **chave** abre os dados da loja: não mande em grupo nem publique.
+- Computador do chatbot desligado ou sem internet: de casa não abre. A loja continua vendendo.
+- Prefere não depender do computador da loja? Use um [servidor na internet](servidor/LEIA-ME.md).
+
 ## 👥 Funções e permissões
 
 | Função | Vendas | Caixa | Galpão | Chatbot e Histórico | Salvar produtos | Funcionários, Pix, token, apagar histórico |
@@ -326,7 +348,8 @@ O botão **Salvar e testar** confere se o token grava de verdade (sem mudar nada
 ## 🔒 Segurança e privacidade
 
 - O programa já se chamou "Orçamentos"; a pasta dos dados continua com esse nome para não perder nada.
-- Senhas dos funcionários ficam **só no computador** (`%APPDATA%\Orçamentos\seguranca.json`), guardadas como hash *scrypt* — nunca no GitHub, porque o repositório é público.
+- Senhas dos funcionários ficam nos computadores da loja (`%APPDATA%\Orçamentos\seguranca.json`) e no do chatbot, guardadas como hash *scrypt*. Nunca vão para o GitHub.
+- Fora da rede da loja, o programa só aceita endereço `https://`.
 - 5 tentativas erradas seguidas: espera de 30 segundos.
 - Orçamentos, clientes, pedidos e relatórios ficam nos computadores da loja (`%APPDATA%\Orçamentos`). Com o chatbot em uso, a fila da loja toda e os relatórios diários ficam no computador dele, ou no servidor da loja. **Nada disso vem para o GitHub.**
 - Esqueceram todas as senhas de proprietário? Feche o programa e apague o `seguranca.json` (os funcionários somem e o programa pede o primeiro proprietário de novo).
@@ -358,7 +381,8 @@ AlencCeverj/
 │  ├─ main.js                  ← liga tudo e abre a janela
 │  ├─ sincronizacao.js         ← lê o catálogo do GitHub (sem API) e guarda a cópia local
 │  ├─ github.js                ← grava as alterações de produtos (API + token), num commit só
-│  ├─ seguranca.js             ← funcionários, cargos/permissões e descontos
+│  ├─ seguranca.js             ← funcionários, funções/permissões e descontos
+│  ├─ funcionarios.js          ← o mesmo cadastro em todos os computadores
 │  ├─ orcamentos.js            ← orçamentos e pedidos de televendas + página do PDF
 │  ├─ cupom.js / pix.js        ← cupom térmico (nota e comanda) e Pix copia e cola
 │  ├─ impressao.js             ← envia o cupom direto para a impressora térmica
@@ -383,8 +407,8 @@ AlencCeverj/
 ## 📦 Lançar uma versão nova
 
 1. Aumente o `"version"` em `programa/package.json` (e no `package.json` da raiz).
-2. **Releases → Draft a new release → Choose a tag** → `v` + a versão (ex.: `v2.0.1`) → **Create new tag**. Beta? Marque *Set as a pre-release*.
+2. **Releases → Draft a new release → Choose a tag** → `v` + a versão (ex.: `v2.1.0`) → **Create new tag**. Beta? Marque *Set as a pre-release*.
 3. **Publish release**. O workflow **Gerar instalador (.exe)** anexa o `.exe`, o `.blockmap` e o `latest.yml` (~5 minutos).
-4. Os programas instalados encontram a versão nova sozinhos ao abrir e mostram **Reiniciar e atualizar**.
+4. Os programas instalados encontram a versão nova sozinhos, ao abrir ou em até uma hora, e mostram **Reiniciar e atualizar**.
 
 Preço novo **não** precisa de versão nova: chega pela pasta `data/`.
