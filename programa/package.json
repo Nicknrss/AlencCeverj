@@ -1,8 +1,8 @@
 {
   "name": "alencceverj-orcamentos",
-  "productName": "Orçamentos",
+  "productName": "Alencar Central",
   "version": "2.0.0",
-  "description": "Programa de orçamentos da loja: lê produtos e preços do GitHub e funciona sem internet com a última cópia.",
+  "description": "Programa da loja (vendas, caixa, galpão e WhatsApp): lê produtos e preços do GitHub e funciona sem internet com a última cópia.",
   "author": "AlencCeverj",
   "main": "main.js",
   "private": true,
@@ -19,8 +19,9 @@
   },
   "build": {
     "appId": "br.com.alencceverj.orcamentos",
-    "productName": "Orçamentos",
-    "artifactName": "Orcamentos-Setup-${version}.${ext}",
+    "productName": "Alencar Central",
+    "executableName": "Orçamentos",
+    "artifactName": "Alencar-Central-Setup-${version}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -38,6 +39,10 @@
       "pix.js",
       "impressao.js",
       "robo.js",
+      "chatbot.js",
+      "caixa.js",
+      "fechamento.js",
+      "chatbot/**/*",
       "configuracao.json",
       "package.json",
       "tela/**/*"
@@ -62,8 +67,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Orçamentos",
-      "uninstallDisplayName": "Orçamentos"
+      "shortcutName": "Alencar Central",
+      "uninstallDisplayName": "Alencar Central"
     },
     "publish": [
       {
@@ -74,7 +79,10 @@
     ]
   },
   "dependencies": {
+    "baileys": "^7.3.0",
     "electron-updater": "6.8.12",
+    "ogg-opus-decoder": "^1.7.5",
+    "pino": "^10.4.0",
     "qrcode": "1.5.4"
   }
 }

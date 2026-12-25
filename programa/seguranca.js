@@ -2,12 +2,11 @@
 //
 // - Cada pessoa tem um CÓDIGO DE FUNCIONÁRIO próprio (ex.: 001; só o proprietário pode mudar),
 //   um CARGO (Proprietário, Administrativo, Gerente, Caixa, Vendedor, Funcionário... ou outro)
-//   e uma SENHA. Para entrar ou autorizar um desconto: código + senha.
+//   e uma SENHA. Entrar em qualquer parte do programa: código + senha.
 // - O que cada cargo pode fazer fica na tabela PERMISSOES logo abaixo (fácil de mudar com o tempo).
 //   Proprietário pode tudo (inclusive gerenciar os funcionários). Pode haver vários proprietários, mas nunca zero.
 // - Desconto: cada pessoa tem o seu desconto máximo (%), definido pelo proprietário.
-// - OPERADOR: quem está no caixa agora (entra com código + senha e fica até trocar ou fechar o programa).
-//   Todo orçamento grava o nome e o código do operador.
+// - ATENDENTE: quem entrou em Vendas; vai o nome e o código no orçamento.
 // - Ficam SÓ neste computador (seguranca.json na pasta do programa), nunca no GitHub:
 //   o repositório é público. A senha nunca é guardada, só um "hash" scrypt com sal.
 // - Errou a senha 5 vezes seguidas: espera 30 segundos.
@@ -26,14 +25,34 @@ const AUTORIZACAO_MINUTOS = 10;
 const ERROS_ATE_BLOQUEAR = 5;
 const BLOQUEIO_SEGUNDOS = 30;
 const PROPRIETARIO = "Proprietário";
-const CARGOS_SUGERIDOS = [PROPRIETARIO, "Administrativo", "Gerente", "Caixa", "Vendedor", "Funcionário"];
+const CARGOS_SUGERIDOS = [PROPRIETARIO, "Administrativo", "Gerente", "Caixa", "Galpão", "Vendedor", "Funcionário"];
+
+// A chefia autoriza o que os outros não podem, sempre digitando a senha na hora.
+const CHEFIA = [PROPRIETARIO, "Administrativo", "Gerente"];
 
 // O que cada cargo pode fazer além de consultar preços e montar orçamentos (que todos podem).
-// Cargo que não está aqui (ex.: Caixa, ou um cargo novo digitado) só consulta e monta orçamento.
+// Cargo que não está aqui (ex.: Vendedor, ou um cargo novo digitado) só consulta e monta orçamento.
 const PERMISSOES = {
-  [PROPRIETARIO]: ["cadastrar", "proprietario"],
-  Administrativo: ["cadastrar"],
+  [PROPRIETARIO]: ["cadastrar", "proprietario", "tirar"],
+  Administrativo: ["cadastrar", "tirar"],
+  Gerente: ["tirar"],          // "tirar" = tirar um pedido da fila do caixa ou cancelar uma entrega
 };
+
+// O que cada cargo abre na tela inicial. Todas pedem código + senha.
+const TODAS = ["consulta", "meus", "televendas", "galpao", "caixa", "chatbot", "historico", "produtos", "configuracoes"];
+const TELAS_DO_CARGO = { [PROPRIETARIO]: TODAS, Administrativo: TODAS, Gerente: TODAS, Caixa: ["caixa"], Galpão: ["galpao"] };
+const TELAS_DOS_OUTROS = ["consulta", "meus", "televendas", "caixa", "chatbot", "historico"];      // Vendedor e cargos criados pela loja
+const NOME_DA_TELA = { consulta: "as Vendas", televendas: "as Vendas", meus: "as Vendas", galpao: "o Galpão", caixa: "o Caixa", chatbot: "o WhatsApp", historico: "o Histórico", produtos: "os Produtos", configuracoes: "as Configurações" };
+
+// Quem vende e também pode ficar no caixa faz uma coisa de cada vez: em Vendas faz orçamento (e recebe na hora o que ele
+// mesmo vendeu); no Caixa recebe os orçamentos de todos e a venda direta, mas não faz orçamento. A chefia abre tudo junto.
+function noLugar(quem, tela) {
+  const todas = telasDo(quem.cargo);
+  if (CHEFIA.includes(quem.cargo) || !todas.includes(tela)) return { ...quem, telas: todas, todas };
+  return { ...quem, telas: tela === "caixa" ? ["caixa"] : todas.filter((t) => t !== "caixa"), todas };
+}
+
+const telasDo = (cargo) => TELAS_DO_CARGO[cargo] || TELAS_DOS_OUTROS;
 
 function pode(usuario, permissao) {
   return (PERMISSOES[usuario.cargo] || []).includes(permissao);
@@ -44,6 +63,7 @@ function gerarHash(senha, sal) {
 }
 
 function confere(senha, usuario) {
+  if (!usuario.hash) return false;       // cadastro sem senha não entra
   const esperado = Buffer.from(usuario.hash, "hex");
   const digitado = Buffer.from(gerarHash(senha, usuario.sal), "hex");
   return esperado.length === digitado.length && crypto.timingSafeEqual(esperado, digitado);
@@ -55,7 +75,7 @@ function eProprietario(usuario) {
 
 function publico(usuario) {
   const { sal, hash, podeCadastrar, ...resto } = usuario;
-  return { ...resto, proprietario: eProprietario(usuario), podeCadastrar: pode(usuario, "cadastrar") };
+  return { ...resto, temSenha: Boolean(hash), proprietario: eProprietario(usuario), podeCadastrar: pode(usuario, "cadastrar") };
 }
 
 function limparCodigo(codigo) {
@@ -75,7 +95,6 @@ class Seguranca {
     this.arquivo = arquivo;
     this.agora = agora;
     this.sessao = null;
-    this.operador = null;
     this.autorizacoes = new Map();
     this.erros = 0;
     this.bloqueadoAte = 0;
@@ -223,6 +242,7 @@ class Seguranca {
     if (permissao === "cadastrar") {
       throw new Error(`${usuario.nome} (${usuario.cargo}) não pode cadastrar, editar ou excluir produtos. Só Proprietário e Administrativo.`);
     }
+    if (permissao === "tirar") throw new Error(`${usuario.nome} (${usuario.cargo}) não pode cancelar pedidos. Só Gerente, Administrativo ou Proprietário.`);
     throw new Error("Sem permissão.");
   }
 
@@ -233,25 +253,27 @@ class Seguranca {
     return usuario;
   }
 
-  // ---------- operador do caixa (quem atende; vai em todo orçamento) ----------
+  // ---------- quem atende (vai em todo orçamento) ----------
 
-  entrarOperador({ codigo, senha }) {
-    const usuario = publico(this.identificar(codigo, senha));
-    this.operador = { id: usuario.id, nome: usuario.nome, codigo: usuario.codigo, cargo: usuario.cargo };
-    return this.operador;
+  // Quem é a pessoa do código, SEM conferir a senha: para entrar, use entrarNaTela.
+  // descontoProprio: até quanto a pessoa dá de desconto sem chamar ninguém.
+  // tela: confere também se o cargo abre essa tela.
+  atendente(codigo, tela = null) {
+    if (!limparCodigo(codigo)) throw new Error("Digite o seu código.");
+    const { usuarios } = this.ler();
+    if (!usuarios.length) throw new Error("Nenhum funcionário cadastrado neste computador. Cadastre em Configurações.");
+    const u = usuarios.find((x) => x.codigo === limparCodigo(codigo));
+    if (!u) throw new Error(`Não achei o código ${limparCodigo(codigo)}. Confira com o proprietário.`);
+    if (tela && !telasDo(u.cargo).includes(tela)) throw new Error(`${u.nome} (${u.cargo}) não abre ${NOME_DA_TELA[tela]}.`);
+    return { nome: u.nome, codigo: u.codigo, cargo: u.cargo, telas: telasDo(u.cargo), descontoProprio: CHEFIA.includes(u.cargo) ? 0 : u.descontoMaximo };
   }
 
-  sairOperador() {
-    this.operador = null;
-  }
-
-  operadorAtual() {
-    if (!this.operador) return null;
-    // se o proprietário mudou o nome/código/cargo (ou apagou a pessoa), acompanha
-    const usuario = this.ler().usuarios.find((u) => u.id === this.operador.id);
-    if (!usuario) { this.operador = null; return null; }
-    this.operador = { id: usuario.id, nome: usuario.nome, codigo: usuario.codigo, cargo: usuario.cargo };
-    return this.operador;
+  // Entrar numa parte do programa: código + senha, e o cargo precisa abrir essa tela.
+  entrarNaTela({ codigo, senha } = {}, tela) {
+    const quem = this.atendente(codigo);
+    if (!this.ler().usuarios.find((u) => u.codigo === quem.codigo).hash) throw new Error(`${quem.nome} ainda não tem senha. O proprietário cadastra em Configurações.`);
+    this.identificar(codigo, senha);
+    return this.atendente(codigo, tela);
   }
 
   // ---------- funcionários (só proprietários) ----------
@@ -302,6 +324,7 @@ class Seguranca {
       usuario.sal = crypto.randomBytes(16).toString("hex");
       usuario.hash = gerarHash(senha, usuario.sal);
     }
+    if (!usuario.hash) throw new Error(`Cadastre uma senha para ${nomeLimpo}.`);
     usuario.nome = nomeLimpo;
     usuario.cargo = cargoLimpo;
     this.aplicarDesconto(usuario, descontoMaximo);
@@ -356,4 +379,4 @@ class Seguranca {
   }
 }
 
-module.exports = { Seguranca, TAMANHO_MINIMO, PROPRIETARIO, CARGOS_SUGERIDOS, PERMISSOES };
+module.exports = { Seguranca, noLugar, CHEFIA, TAMANHO_MINIMO, PROPRIETARIO, CARGOS_SUGERIDOS, PERMISSOES };

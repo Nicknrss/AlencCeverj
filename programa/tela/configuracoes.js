@@ -24,12 +24,12 @@ async function abrirTelaConfiguracoes() {
   estadoAtualizacao = await window.loja.estadoAtualizacao();
   mostrarSessao(admin.sessao);
   substituir(raiz,
+    await cartaoFuncionarios(admin, preferencias),
     cartaoAparencia(preferencias),
     await cartaoImpressao(preferencias),
     cartaoAtualizacoes(),
     cartaoCatalogo(preferencias),
     cartaoLoja(preferencias),
-    await cartaoFuncionarios(admin, preferencias),
   );
 }
 
@@ -75,8 +75,8 @@ async function cartaoImpressao(preferencias) {
   selecao.addEventListener("change", () => salvar({ impressoraCupom: selecao.value }));
   automatico.addEventListener("change", () => salvar({ imprimirAoGerar: automatico.checked }));
   return cartao("Impressão",
-    linhaConfig("Impressora do cupom", "A térmica (ex.: ELGIN i9). O cupom sai com o Pix; no televendas sai a comanda e a nota.", selecao),
-    el("label", { class: "interruptor" }, automatico, "Imprimir o cupom sozinho ao gerar o orçamento"),
+    linhaConfig("Impressora do cupom", "A térmica (ex.: ELGIN i9). O cupom sai com o Pix; na entrega sai a comanda e a nota.", selecao),
+    el("label", { class: "interruptor" }, automatico, "Imprimir sozinho: a notinha dos itens nas Vendas e a nota no Caixa"),
     el("div", { class: "linha-acoes" },
       el("button", {
         type: "button", class: "botao botao-secundario",
@@ -210,10 +210,10 @@ async function cartaoFuncionarios(admin, preferencias) {
 
   const sessao = admin.sessao;
   if (!sessao || !sessao.proprietario) {
-    return cartao("Funcionários e senhas",
+    return cartao("Funcionários",
       el("p", {}, sessao
         ? `Você entrou como ${sessao.nome} (${sessao.cargo}). Só um proprietário gerencia funcionários e o token do GitHub.`
-        : "Funcionários, senhas e o token do GitHub ficam protegidos. Entre com o código e a senha de um proprietário."),
+        : "Cadastre aqui os vendedores e o código de cada um. Para abrir, use o código e a senha de um proprietário."),
       el("div", { class: "linha-acoes" },
         el("button", {
           type: "button", class: "botao botao-principal",
@@ -232,7 +232,7 @@ async function cartaoFuncionarios(admin, preferencias) {
       el("span", {}, el("strong", {}, "Área do proprietário aberta"), ` — ${sessao.nome} (cód. ${sessao.codigo}). Fecha sozinha ao sair de Configurações.`),
       el("button", { type: "button", class: "botao botao-secundario", onclick: fecharAreaProprietario }, "Fechar área")),
     el("section", { class: "cartao" },
-      el("div", { class: "cartao-titulo" }, "Funcionários e senhas",
+      el("div", { class: "cartao-titulo" }, "Funcionários",
         el("span", { class: "fraco" }, "Ficam só neste computador."),
         el("div", { class: "acoes" },
           el("button", { type: "button", class: "botao botao-secundario", onclick: () => editarFuncionario(null) }, icone("mais"), "Novo funcionário"))),
@@ -298,6 +298,21 @@ function cartaoPix(preferencias) {
 }
 
 function cartaoRobo(preferencias) {
+  if (preferencias.chatbotAqui) {
+    const desligar = async () => {
+      if (!(await confirmarAcao({ titulo: "Desligar o chatbot neste computador?", descricao: "Ele para de responder no WhatsApp até ser ligado de novo. As conversas ficam guardadas.", botao: "Desligar", perigo: true }))) return;
+      try {
+        await window.loja.rodarChatbotAqui(false);
+        aviso("Chatbot desligado neste computador.");
+        abrirTelaConfiguracoes();
+      } catch (erro) {
+        aviso(erroDoPrograma(erro), true);
+      }
+    };
+    return cartao("Chatbot do WhatsApp",
+      el("p", {}, "O chatbot funciona neste computador e já está ligado às Vendas. Ele continua atendendo com a janela fechada."),
+      el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-perigo", onclick: desligar }, "Desligar neste computador")));
+  }
   const endereco = el("input", { class: "campo", type: "text", maxLength: 200, value: preferencias.robo.endereco, placeholder: "http://192.168.0.10:3210" });
   const chave = el("input", { class: "campo", type: "password", autocomplete: "off", placeholder: preferencias.robo.chaveConfigurada ? "Já configurada (deixe vazio para manter)" : "Cole a chave do painel do robô" });
   const salvar = async () => {
@@ -309,8 +324,8 @@ function cartaoRobo(preferencias) {
       aviso(erroDoPrograma(erro), true);
     }
   };
-  return cartao("Robô do WhatsApp",
-    el("p", {}, "Os pedidos aprovados no robô aparecem no Televendas, em \"Pedidos do WhatsApp\". O endereço e a chave estão em Ajustes, no painel do robô."),
+  return cartao("Chatbot do WhatsApp",
+    el("p", {}, "Para ligar o chatbot neste computador, use a aba Chatbot. Se ele já funciona em outro, preencha abaixo: o endereço e a chave estão em Ajustes, no painel dele."),
     el("div", { class: "grade" },
       rotulo("Endereço do robô", endereco, { classe: "c3" }),
       rotulo("Chave", chave, { classe: "c3" })),
@@ -340,7 +355,7 @@ function cartaoPrimeiroProprietario() {
     }
   };
   return cartao("Cadastrar o primeiro proprietário",
-    el("p", {}, "O proprietário cadastra os funcionários (cada um com código, cargo e senha), decide quem pode dar desconto e cadastrar produtos, e configura o token do GitHub. Depois dá para cadastrar outros proprietários."),
+    el("p", {}, "O proprietário cadastra os funcionários (cada um com o seu código), decide quem pode dar desconto e cadastrar produtos, e configura o token do GitHub. Depois dá para cadastrar outros proprietários."),
     el("div", { class: "grade" },
       rotulo("Código", codigo, { classe: "c1", obrigatorio: true }),
       rotulo("Nome", nome, { classe: "c5", obrigatorio: true }),
@@ -363,11 +378,13 @@ async function editarFuncionario(usuario) {
   const codigo = el("input", { class: "campo", type: "text", maxLength: 10, value: novo ? extras.proximoCodigo : usuario.codigo });
   codigo.addEventListener("input", () => { codigo.value = codigo.value.toUpperCase(); });
   const nome = el("input", { class: "campo", type: "text", maxLength: 60, value: novo ? "" : usuario.nome });
-  const cargo = el("input", { class: "campo", type: "text", maxLength: 40, list: idCargos, value: novo ? "Funcionário" : usuario.cargo, placeholder: "Escolha ou digite" });
-  const senha = el("input", { class: "campo", type: "password", autocomplete: "new-password", placeholder: novo ? "" : "Deixe vazio para manter a atual" });
+  const cargo = el("input", { class: "campo", type: "text", maxLength: 40, list: idCargos, value: novo ? "Vendedor" : usuario.cargo, placeholder: "Escolha ou digite" });
+  const senha = el("input", { class: "campo", type: "password", autocomplete: "new-password", placeholder: novo || !usuario.temSenha ? "" : "Deixe vazio para manter a atual" });
   const repetir = el("input", { class: "campo", type: "password", autocomplete: "new-password" });
   const limite = el("input", { class: "campo campo-dinheiro", type: "text", inputMode: "decimal", value: novo ? "0" : String(usuario.descontoMaximo).replace(".", ",") });
   const permissoes = el("div", { class: "c6 mensagem info" });
+  const pedeSenha = novo || !usuario.temSenha;
+  const camposSenha = [rotulo(pedeSenha ? "Senha" : "Senha nova", senha, { classe: "c3", obrigatorio: pedeSenha, dica: "Pelo menos 4 caracteres." }), rotulo("Repita a senha", repetir, { classe: "c3", obrigatorio: pedeSenha })];
 
   // o que o cargo pode (igual à tabela PERMISSOES do seguranca.js)
   const atualizar = () => {
@@ -379,13 +396,16 @@ async function editarFuncionario(usuario) {
       ? "Proprietário: qualquer desconto, cadastra/edita/exclui produtos e gerencia funcionários, Pix e token."
       : c === "administrativo"
         ? "Administrativo: monta orçamentos, consulta preços e cadastra/edita/exclui produtos."
-        : "Este cargo monta orçamentos e consulta preços (sem mexer em produtos).";
+        : c === "gerente" ? "Gerente: autoriza descontos até o limite dele, com código e senha."
+          : c === "caixa" ? "Caixa: abre só o Caixa."
+            : c === "galpao" ? "Galpão: abre só o Galpão."
+              : "Faz orçamentos e abre também o Caixa. Dá desconto sozinho até o limite acima.";
   };
   cargo.addEventListener("input", atualizar);
 
   abrirModal({
     titulo: novo ? "Novo funcionário" : `Editar ${usuario.nome}`,
-    descricao: "O código e a senha identificam a pessoa no caixa, nos descontos e no cadastro de produtos.",
+    descricao: "O código é o usuário. Com ele e a senha, a pessoa entra no programa.",
     corpo: el("div", { class: "formulario" },
       el("datalist", { id: idCargos }, extras.cargos.map((c) => el("option", { value: c }))),
       el("div", { class: "grade" },
@@ -394,8 +414,7 @@ async function editarFuncionario(usuario) {
         rotulo("Cargo", cargo, { classe: "c3", obrigatorio: true, dica: "Proprietário, Administrativo, Gerente, Caixa, Vendedor, Funcionário… ou outro." }),
         rotulo("Desconto máximo (%)", limite, { classe: "c3" }),
         permissoes,
-        rotulo(novo ? "Senha" : "Senha nova", senha, { classe: "c3", obrigatorio: novo, dica: "Pelo menos 4 caracteres." }),
-        rotulo("Repita a senha", repetir, { classe: "c3", obrigatorio: novo }))),
+        camposSenha)),
     acoes: [
       { texto: "Cancelar" },
       {

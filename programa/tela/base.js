@@ -61,7 +61,7 @@ function el(tag, props = {}, ...filhos) {
     else if (chave === "role" || chave.includes("-") || chave === "for" || chave === "list") elemento.setAttribute(chave, valor);
     else elemento[chave] = valor;
   }
-  for (const filho of filhos.flat()) {
+  for (const filho of filhos.flat(Infinity)) {
     if (filho === null || filho === undefined || filho === false) continue;
     elemento.append(filho);
   }
@@ -70,7 +70,7 @@ function el(tag, props = {}, ...filhos) {
 
 // replaceChildren que ignora null/false (o original escreveria "null" na tela)
 function substituir(elemento, ...filhos) {
-  elemento.replaceChildren(...filhos.flat().filter((f) => f !== null && f !== undefined && f !== false));
+  elemento.replaceChildren(...filhos.flat(Infinity).filter((f) => f !== null && f !== undefined && f !== false));
 }
 
 const DESENHOS = {
@@ -81,6 +81,8 @@ const DESENHOS = {
   lixeira: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   documento: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   certo: '<path d="M5 12l5 5L20 7"/>',
+  caixa: '<path d="M4 11h16v9H4zM7 11V4h10v7M9.5 7.5h5"/><path d="M8 15h.01M12 15h.01M16 15h.01"/>',
+  galpao: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 16h10"/>',
   cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   etiqueta: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   impressora: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/>',
@@ -222,9 +224,9 @@ function camposCredenciais() {
   const senha = el("input", { class: "campo", type: "password", autocomplete: "off", placeholder: "Senha" });
   codigo.addEventListener("input", () => { codigo.value = codigo.value.toUpperCase(); });
   return {
-    campos: [rotulo("Código do funcionário", codigo, { classe: "c2" }), rotulo("Senha", senha, { classe: "c4" })],
+    campos: [rotulo("Usuário (código)", codigo, { classe: "c3" }), rotulo("Senha", senha, { classe: "c3" })],
     ler() {
-      if (!codigo.value.trim()) throw new Error("Digite o código do funcionário.");
+      if (!codigo.value.trim()) throw new Error("Digite o seu usuário (código).");
       if (!senha.value) throw new Error("Digite a senha.");
       return { codigo: codigo.value.trim(), senha: senha.value };
     },
@@ -307,50 +309,12 @@ async function atualizarSessao() {
   return sessao;
 }
 
-// ---------- operador do caixa (quem atende; vai em todo orçamento) ----------
+// para botões: se a ação falhar, mostra o motivo
+const comAviso = (funcao) => () => funcao().catch((erro) => aviso(erroDoPrograma(erro), true));
 
-let operador = null;
+// ---------- quem atende ----------
 
-function mostrarOperador(atual) {
-  operador = atual;
-  const botao = document.getElementById("operador");
-  botao.classList.toggle("vazio", !atual);
-  document.getElementById("operador-texto").textContent = atual ? `${atual.nome} · ${atual.codigo}` : "Entrar no caixa";
-  botao.title = atual ? `No caixa: ${atual.nome} — ${atual.cargo} (código ${atual.codigo}). Clique para trocar.` : "Ninguém no caixa. Clique para entrar.";
-}
-
-async function entrarNoCaixa() {
-  const novo = await pedirCredenciais({
-    titulo: "Entrar no caixa",
-    descricao: "Quem vai atender? O nome e o código saem em todo orçamento e pedido.",
-    botao: "Entrar",
-    confirmar: (credenciais) => window.loja.entrarOperador(credenciais),
-  });
-  if (novo) {
-    mostrarOperador(novo);
-    aviso(`${novo.nome} está no caixa.`);
-  }
-  return novo;
-}
-
-// Antes de gerar orçamento/pedido: precisa de alguém no caixa.
-async function garantirOperador() {
-  const atual = await window.loja.operadorAtual();
-  mostrarOperador(atual);
-  return atual || entrarNoCaixa();
-}
-
-// Clique no operador da barra lateral: trocar ou sair
-async function clicarOperador() {
-  const atual = await window.loja.operadorAtual();
-  if (!atual) { entrarNoCaixa(); return; }
-  abrirModal({
-    titulo: `No caixa: ${atual.nome}`,
-    descricao: `${atual.cargo} · código ${atual.codigo}`,
-    corpo: null,
-    acoes: [
-      { texto: "Sair do caixa", classe: "botao-perigo", aoClicar: async (m) => { await window.loja.sairOperador(); mostrarOperador(null); m.fechar(); aviso("Ninguém no caixa."); } },
-      { texto: "Trocar de pessoa", principal: true, aoClicar: (m) => { m.fechar(); entrarNoCaixa(); } },
-    ],
-  });
+// Usuário e senha de quem vai usar. Devolve { nome, codigo, cargo, descontoProprio } ou null se desistiu.
+function pedirEntrada({ descricao = "O orçamento sai com o seu nome.", conferir = window.loja.entrarComoVendedor } = {}) {
+  return pedirCredenciais({ titulo: "Entrar", descricao, botao: "Entrar", confirmar: conferir });
 }

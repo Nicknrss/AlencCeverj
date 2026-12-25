@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { Seguranca } = require("../seguranca.js");
+const { noLugar, Seguranca } = require("../seguranca.js");
 
 function nova(relogio = { agora: Date.now() }) {
   const arquivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "alenc-seg-")), "seguranca.json");
@@ -111,16 +111,47 @@ test("cadastrar produto: só Proprietário e Administrativo, conferindo código 
   assert.equal(seg.estadoSessao(), null);   // conferir não deixa ninguém "logado"
 });
 
-test("operador do caixa: entra com código + senha e acompanha mudanças do cadastro", () => {
+test("o código diz quem é a pessoa e o que ela abre", () => {
   const { seg } = lojaPronta();
-  assert.equal(seg.operadorAtual(), null);
-  assert.equal(seg.entrarOperador({ codigo: "002", senha: "maria1" }).nome, "Maria");
+  assert.deepEqual(seg.atendente(" 002 "), { nome: "Maria", codigo: "002", cargo: "Caixa", telas: ["caixa"], descontoProprio: 5 });
+  assert.equal(seg.atendente("001").descontoProprio, 0);        // o código do patrão sai nos cupons: desconto dele é com senha
+  assert.equal(seg.atendente("003").descontoProprio, 0);
+  assert.throws(() => seg.atendente("999"), /Não achei/);
+  assert.throws(() => seg.atendente(""), /Digite/);
+  assert.throws(() => nova().seg.atendente("001"), /Nenhum funcionário/);
+});
+
+test("tirar da fila: só a chefia, com senha", () => {
+  const { seg } = lojaPronta();
+  assert.equal(seg.verificar({ codigo: "001", senha: "1234" }, "tirar").nome, "Alencar");
+  assert.equal(seg.verificar({ codigo: "003", senha: "joao1" }, "tirar").nome, "João");
+  assert.throws(() => seg.verificar({ codigo: "002", senha: "maria1" }, "tirar"), /Só Gerente/);
+  assert.throws(() => seg.verificar({ codigo: "001", senha: "" }, "tirar"), /incorretos/);
+});
+
+test("cada cargo abre só o que é dele", () => {
+  const { seg } = lojaPronta();
   seg.entrar({ codigo: "001", senha: "1234" });
-  const maria = seg.listar().find((u) => u.codigo === "002");
-  seg.salvarUsuario({ ...maria, codigo: "010" });
-  assert.equal(seg.operadorAtual().codigo, "010");
-  seg.removerUsuario(maria.id);
-  assert.equal(seg.operadorAtual(), null);
+  for (const [codigo, cargo] of [["V", "Vendedor"], ["G", "Galpão"], ["X", "Entregador"]]) seg.salvarUsuario({ codigo, nome: cargo, cargo, senha: "1234" });
+  const abre = (codigo) => ["consulta", "caixa", "galpao", "produtos"].map((t) => { try { return Boolean(seg.atendente(codigo, t)); } catch (e) { assert.match(e.message, /não abre/); return false; } });
+  assert.deepEqual(["001", "002", "V", "G", "X"].map(abre), [[true, true, true, true], [false, true, false, false], [true, true, false, false], [false, false, true, false], [true, true, false, false]]);
+});
+
+test("todo funcionário tem senha, e só entra com ela", () => {
+  const { seg } = lojaPronta();
+  assert.deepEqual([seg.entrarNaTela({ codigo: "002", senha: "maria1" }, "caixa").nome, seg.estadoSessao()], ["Maria", null]);
+  for (const senha of ["", undefined, "errada"]) assert.throws(() => seg.entrarNaTela({ codigo: "002", senha }, "caixa"), /incorretos/);
+  assert.throws(() => seg.entrarNaTela({ codigo: "002", senha: "maria1" }, "consulta"), /não abre as Vendas/);
+  assert.throws(() => seg.entrarNaTela({ codigo: "", senha: "x" }, "caixa"), /Digite/);
+  seg.entrar({ codigo: "001", senha: "1234" });
+  assert.throws(() => seg.salvarUsuario({ nome: "Zé", cargo: "Vendedor" }), /senha precisa/);
+  const ze = seg.salvarUsuario({ nome: "Zé", cargo: "Vendedor", senha: "zeze", descontoMaximo: 3 });
+  assert.equal(seg.entrarNaTela({ codigo: ze.codigo, senha: "zeze" }, "consulta").descontoProprio, 3);
+  const dados = seg.ler();                         // cadastro antigo sem senha
+  delete dados.usuarios.find((u) => u.id === ze.id).hash;
+  seg.gravar(dados);
+  assert.throws(() => seg.entrarNaTela({ codigo: ze.codigo, senha: "zeze" }, "consulta"), /ainda não tem senha/);
+  assert.throws(() => seg.salvarUsuario({ ...ze, senha: undefined }), /Cadastre uma senha/);
 });
 
 test("apagar histórico: só proprietário passa na conferência", () => {
@@ -128,4 +159,11 @@ test("apagar histórico: só proprietário passa na conferência", () => {
   assert.equal(seg.verificar({ codigo: "001", senha: "1234" }, "proprietario").nome, "Alencar");
   assert.throws(() => seg.verificar({ codigo: "003", senha: "joao1" }, "proprietario"), /não é proprietário/);   // Administrativo
   assert.throws(() => seg.verificar({ codigo: "002", senha: "maria1" }, "proprietario"), /não é proprietário/);  // Caixa
+});
+
+test("vendedor faz uma coisa de cada vez: Vendas ou Caixa; a chefia abre tudo", () => {
+  const vendedor = { cargo: "Vendedor" };
+  assert.deepEqual(noLugar(vendedor, "caixa").telas, ["caixa"]);
+  assert.deepEqual([noLugar(vendedor, "consulta").telas.includes("caixa"), noLugar(vendedor, "consulta").todas.includes("caixa")], [false, true]);
+  assert.deepEqual([noLugar({ cargo: "Caixa" }, "caixa").telas, noLugar({ cargo: "Gerente" }, "caixa").telas.includes("consulta")], [["caixa"], true]);
 });

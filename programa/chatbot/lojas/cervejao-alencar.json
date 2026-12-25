@@ -1,0 +1,27 @@
+{
+  "nome": "Cervejão Alencar",
+  "catalogo": {
+    "tipo": "github",
+    "repositorio": "Nicknrss/AlencCeverj",
+    "ramo": "main",
+    "conferirACadaMinutos": 1
+  },
+  "embalagemPadrao": "EMBALAGEM",
+  "vocabulario": "Pedido de bebidas: fardo, caixa, pack, latão, long neck, Heineken, Brahma, Skol, Antarctica, Amstel, Coca-Cola, Guaraná.",
+  "respostaHorario": "",
+  "pedirEntrega": true,
+  "respostaEndereco": "Estamos na SH Mansões Sobradinho, Condomínio Sobradinho Novo, Sobradinho II, Brasília - DF, 73080-100.\nNo mapa: https://maps.app.goo.gl/F6828Lx3co3ZmRXP6",
+  "cores": {
+    "claro": {
+      "destaque": "#3d3a97",
+      "destaque-forte": "#2e2b78",
+      "destaque-suave": "#e9e9f9"
+    },
+    "escuro": {
+      "destaque": "#a9a7f5",
+      "destaque-forte": "#c5c4fb",
+      "destaque-suave": "#2a2952",
+      "sobre-destaque": "#15143a"
+    }
+  }
+}

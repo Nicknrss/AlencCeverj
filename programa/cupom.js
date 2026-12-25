@@ -8,7 +8,7 @@
 
 "use strict";
 
-const { reais, dataBrasil, quemAtendeu, enderecoCompleto, textoPagamento } = require("./orcamentos.js");
+const { reais, dataBrasil, quemAtendeu, enderecoCompleto, textoPagamento, PAGAMENTOS } = require("./orcamentos.js");
 
 const COLUNAS = 48;   // letras por linha na bobina de 80 mm (fonte normal)
 
@@ -42,6 +42,9 @@ function cabecalho(linhas, orcamento, nomeLoja, titulo) {
   linhas.push({ estilo: "normal", texto: traco });
   const nome = orcamento.tipo === "televenda" ? `Pedido nº ${orcamento.id}` : `Orçamento nº ${orcamento.id}`;
   linhas.push({ estilo: "negrito", texto: esquerdaDireita(nome, dataBrasil(orcamento.criado_em).replace(",", "")) });
+  const versao = orcamento.versao || 1;
+  if (orcamento.codigo) linhas.push({ estilo: "grande", texto: `Código ${orcamento.codigo}` });
+  if (versao > 1) linhas.push({ estilo: "negrito", texto: `CORRIGIDO (versão ${versao}): vale no lugar do anterior` });
   if (orcamento.atendente) linhas.push({ estilo: "normal", texto: `Atendido por: ${quemAtendeu(orcamento)}`.slice(0, COLUNAS) });
 }
 
@@ -102,7 +105,12 @@ function linhasDaNota(orcamento, { nomeLoja, pix }) {
   blocoDeTotais(linhas, orcamento);
   if (orcamento.entrega) for (const parte of dividir(`Pagamento: ${textoPagamento(orcamento)}`, COLUNAS)) linhas.push({ estilo: "normal", texto: parte });
   blocoDeObservacao(linhas, orcamento);
-  const mostrarPix = pix && (!orcamento.entrega || orcamento.entrega.pagamento === "pix");
+  const pago = orcamento.caixa && orcamento.caixa.situacao === "recebido" ? orcamento.caixa.recebimento : null;
+  if (pago) {
+    linhas.push({ estilo: "titulo", texto: `PAGO: ${PAGAMENTOS[pago.pagamento].toUpperCase()}` });
+    if (pago.troco_centavos) linhas.push({ estilo: "normal", texto: esquerdaDireita(`Recebido ${reais(pago.recebido_centavos)}`, `Troco ${reais(pago.troco_centavos)}`) });
+  }
+  const mostrarPix = !pago && pix && (!orcamento.entrega || orcamento.entrega.pagamento === "pix");
   if (mostrarPix) {
     linhas.push({ estilo: "normal", texto: "-".repeat(COLUNAS) });
     linhas.push({ estilo: "centro", texto: "Pague com Pix (valor já incluso)" });
@@ -134,6 +142,157 @@ function linhasDaComanda(orcamento, { nomeLoja }) {
   linhas.push({ estilo: "normal", texto: "" });
   linhas.push({ estilo: "normal", texto: "Recebido por: " + "_".repeat(COLUNAS - 14) });
   return linhas;
+}
+
+// PAPEL DO GALPÃO: o que juntar, sem preço por item, com um quadrinho para conferir. Vai com a mercadoria para o caixa.
+// correcao: o papel anterior já tinha saído; diz o que tirar e o que pôr.
+function linhasDaSeparacao(orcamento, { nomeLoja, correcao = null, titulo = "SEPARAÇÃO - LEVAR AO CAIXA" }) {
+  const e = orcamento.entrega;
+  const linhas = [];
+  cabecalho(linhas, orcamento, nomeLoja, titulo);
+  if (orcamento.origem === "whatsapp") linhas.push({ estilo: "negrito", texto: "PEDIDO DO WHATSAPP" });
+  if (orcamento.computador) linhas.push({ estilo: "normal", texto: `Computador: ${orcamento.computador}`.slice(0, COLUNAS) });
+  for (const parte of dividir(orcamento.cliente || "Cliente sem nome", COLUNAS / 2)) linhas.push({ estilo: "grande", texto: parte });
+  if (e) for (const parte of dividir(`Destino: ${enderecoCompleto(e)}`, COLUNAS)) linhas.push({ estilo: "negrito", texto: parte });
+  if (correcao) {
+    linhas.push({ estilo: "normal", texto: "-".repeat(COLUNAS) });
+    linhas.push({ estilo: "titulo", texto: "PEDIDO CORRIGIDO" });
+    linhas.push({ estilo: "centro", texto: "Jogue fora o papel anterior" });
+    for (const [nome, itens] of [["TIRAR", correcao.tirar], ["PÔR", correcao.colocar]]) {
+      for (const i of itens) for (const parte of dividir(`${nome}: ${i.quantidade} x ${i.descricao_modalidade} ${i.nome}`, COLUNAS)) linhas.push({ estilo: "negrito", texto: parte });
+    }
+    if (!correcao.tirar.length && !correcao.colocar.length) linhas.push({ estilo: "negrito", texto: "Os produtos são os mesmos." });
+    linhas.push({ estilo: "normal", texto: "-".repeat(COLUNAS) });
+    linhas.push({ estilo: "negrito", texto: "COMO FICA:" });
+  } else linhas.push({ estilo: "normal", texto: "-".repeat(COLUNAS) });
+  for (const item of orcamento.itens) {
+    linhas.push({ estilo: "grande", texto: `[ ] ${item.quantidade} x ${item.descricao_modalidade}`.slice(0, COLUNAS / 2) });
+    for (const parte of dividir(`${item.nome} (cód. ${item.codigo})`, COLUNAS - 4)) linhas.push({ estilo: "negrito", texto: `    ${parte}` });
+  }
+  linhas.push({ estilo: "normal", texto: "-".repeat(COLUNAS) });
+  linhas.push({ estilo: "titulo", texto: `TOTAL ${reais(orcamento.total_centavos)}` });
+  blocoDeObservacao(linhas, orcamento);
+  linhas.push({ estilo: "normal", texto: "" });
+  linhas.push({ estilo: "normal", texto: "Separado por: " + "_".repeat(COLUNAS - 14) });
+  return linhas;
+}
+
+const cupomDaSeparacao = (orcamento, opcoes) => ({ nome: "separacao", titulo: "Separação do galpão", linhas: linhasDaSeparacao(orcamento, opcoes) });
+// Vendas, ao enviar para o caixa: a notinha com os itens, para buscar o que estiver por perto.
+const notinhaDosItens = (orcamento, opcoes) => ({ nome: "itens", titulo: "Notinha dos itens", linhas: linhasDaSeparacao(orcamento, { ...opcoes, titulo: "ITENS DO PEDIDO" }) });
+
+// ---------- relatórios ----------
+
+const { MOVIMENTOS } = require("./fechamento.js");
+
+function folha(titulo, nomeLoja) {
+  const linhas = [];
+  const normal = (texto) => linhas.push({ estilo: "normal", texto });
+  const par = (a, b) => normal(esquerdaDireita(a.slice(0, COLUNAS - b.length - 1), b));
+  const parte = (texto) => { normal("-".repeat(COLUNAS)); linhas.push({ estilo: "negrito", texto }); };
+  if (nomeLoja) linhas.push({ estilo: "titulo", texto: nomeLoja });
+  linhas.push({ estilo: "centro", texto: titulo });
+  normal("-".repeat(COLUNAS));
+  return { linhas, normal, par, parte };
+}
+
+function parteRecebido(r, { linhas, par, parte }) {
+  parte("RECEBIDO");
+  for (const [forma, nome] of Object.entries(PAGAMENTOS)) par(`${nome} (${r.pagamentos[forma].vendas})`, reais(r.pagamentos[forma].total_centavos));
+  linhas.push({ estilo: "titulo", texto: `TOTAL ${reais(r.total_centavos)}` });
+  par("Vendas", String(r.vendas));
+  if (r.desconto_centavos) par("Descontos dados", reais(r.desconto_centavos));
+  if (r.taxa_centavos) par("Taxas de entrega", reais(r.taxa_centavos));
+}
+
+function parteDetalhes(r, { normal, par, parte }) {
+  parte("POR VENDEDOR");
+  for (const v of r.vendedores) par(`${v.nome} (${v.vendas})`, reais(v.total_centavos));
+  parte("POR ORIGEM");
+  for (const v of r.origens) par(`${v.nome} (${v.vendas})`, reais(v.total_centavos));
+  parte("PRODUTOS VENDIDOS");
+  for (const p of r.produtos) { for (const l of dividir(p.nome, COLUNAS)) normal(l); par(`  ${p.quantidade} x ${p.descricao}`, reais(p.total_centavos)); }
+}
+
+const duracao = (minutos) => (minutos < 60 ? `${minutos} min` : `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, "0")}`);
+
+// Sai ao abrir o caixa: quem abriu, a função, quando e com quanto.
+function cupomDaAbertura({ abertura, computador = "" }, { nomeLoja }) {
+  const { linhas, normal, par } = folha("ABERTURA DO CAIXA", nomeLoja);
+  const em = new Date(abertura.em);
+  par("Data", em.toLocaleDateString("pt-BR"));
+  par("Horário", em.toLocaleTimeString("pt-BR"));
+  par("Aberto por", abertura.operador ? abertura.operador.nome : abertura.quem);
+  if (abertura.operador) par("Usuário", abertura.operador.codigo);
+  if (abertura.cargo) par("Função", abertura.cargo);
+  if (computador) par("Computador", computador);
+  normal("-".repeat(COLUNAS));
+  normal("Dinheiro na gaveta:");
+  linhas.push({ estilo: "titulo", texto: reais(abertura.centavos) });
+  normal("");
+  normal("Assinatura: " + "_".repeat(COLUNAS - 12));
+  return { nome: "abertura", titulo: "Abertura do caixa", linhas };
+}
+
+function cupomDoFechamento(f, { nomeLoja }) {
+  const papel = folha(`FECHAMENTO DO CAIXA nº ${f.numero}`, nomeLoja);
+  const { linhas, normal, par, parte } = papel;
+  par("Aberto em", dataBrasil(f.abertura.em).replace(",", ""));
+  par("Fechado em", dataBrasil(f.em).replace(",", ""));
+  for (const p of dividir(`Aberto por: ${f.abertura.quem}`, COLUNAS)) normal(p);
+  for (const p of dividir(`Fechado por: ${f.quem}`, COLUNAS)) normal(p);
+  if (f.computador) normal(`Computador: ${f.computador}`.slice(0, COLUNAS));
+  parteRecebido(f.resumo, papel);
+  parte("DINHEIRO NA GAVETA");
+  par("Abertura", reais(f.abertura.centavos));
+  par("+ Vendas em dinheiro", reais(f.resumo.pagamentos.dinheiro.total_centavos));
+  par("+ Suprimentos", reais(f.totais_movimentos.suprimento));
+  par("- Sangrias", reais(f.totais_movimentos.sangria));
+  par("- Saídas", reais(f.totais_movimentos.saida));
+  par("Deveria ter", reais(f.esperado_centavos));
+  par("Contado", reais(f.contado_centavos));
+  linhas.push({ estilo: "negrito", texto: f.diferenca_centavos ? esquerdaDireita(f.diferenca_centavos > 0 ? "SOBROU" : "FALTOU", reais(Math.abs(f.diferenca_centavos))) : "Conferido: sem diferença" });
+  const hora = (iso) => dataBrasil(iso).slice(-5);
+  if (f.turnos && f.turnos.length > 1) {
+    parte("QUEM FICOU NO CAIXA");
+    for (const t of f.turnos) par(`${hora(t.de)} às ${hora(t.ate)} ${t.quem.nome}`, `${duracao(t.minutos)} / ${reais(t.total_centavos)}`);
+  }
+  if (f.ausencias && f.ausencias.length) {
+    parte("INTERVALOS E AUSÊNCIAS");
+    for (const a of f.ausencias) {
+      par(`${a.quem.nome} - ${a.motivo}`, a.ate ? duracao(a.minutos) : "não voltou");
+      normal(`  ${hora(a.de)}${a.ate ? ` às ${hora(a.ate)}` : ""}, ficou ${a.substituto.nome}`.slice(0, COLUNAS));
+    }
+  }
+  if (f.movimentos.length) {
+    parte("SANGRIAS, SUPRIMENTOS E SAÍDAS");
+    for (const m of f.movimentos) {
+      par(`${dataBrasil(m.em).slice(-5)} ${MOVIMENTOS[m.tipo]}`, reais(m.centavos));
+      for (const p of dividir([m.motivo, m.quem].filter(Boolean).join(" - "), COLUNAS - 2)) normal(`  ${p}`);
+    }
+  }
+  parteDetalhes(f.resumo, papel);
+  normal("");
+  normal("Assinatura: " + "_".repeat(COLUNAS - 12));
+  return { nome: "fechamento", titulo: "Fechamento do caixa", linhas };
+}
+
+// Todos os pedidos do dia, para o dono.
+function cupomDoDia(r, { nomeLoja }) {
+  const papel = folha(`PEDIDOS DO DIA ${r.dia.split("-").reverse().join("/")}`, nomeLoja);
+  const { linhas, normal, par, parte } = papel;
+  if (r.falha) for (const l of dividir("INCOMPLETO: só os pedidos deste computador.", COLUNAS)) linhas.push({ estilo: "negrito", texto: l });
+  par("Pedidos", String(r.pedidos.length));
+  if (r.esperando.pedidos) par(`Esperando pagamento (${r.esperando.pedidos})`, reais(r.esperando.total_centavos));
+  if (r.cancelado.pedidos) par(`Cancelados (${r.cancelado.pedidos})`, reais(r.cancelado.total_centavos));
+  parteRecebido(r.resumo, papel);
+  parteDetalhes(r.resumo, papel);
+  parte("TODOS OS PEDIDOS");
+  for (const p of r.pedidos) {
+    par(`${dataBrasil(p.feito_em).slice(-5)} ${p.origem} ${p.codigo || p.id} ${p.cliente || p.vendedor}`, reais(p.total_centavos));
+    normal(`  ${p.situacao === "recebido" ? `Pago: ${PAGAMENTOS[p.pagamento]}` : p.situacao === "cancelado" ? "CANCELADO" : "Esperando pagamento"}`);
+  }
+  return { nome: "dia", titulo: "Pedidos do dia", linhas };
 }
 
 // Os cupons de um orçamento: balcão = só a nota; televendas = comanda + nota do cliente.
@@ -236,4 +395,5 @@ function html(cupons, qrImagem = null) {
 </style></head><body>${blocos}</body></html>`;
 }
 
-module.exports = { COLUNAS, linhasDaNota, linhasDaComanda, cuponsDo, escpos, html, cp860 };
+module.exports = {
+  cupomDoDia, notinhaDosItens, cupomDoFechamento, cupomDaAbertura, cupomDaSeparacao, COLUNAS, linhasDaNota, linhasDaComanda, cuponsDo, escpos, html, cp860 };

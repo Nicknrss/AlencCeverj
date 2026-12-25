@@ -28,23 +28,55 @@ contextBridge.exposeInMainWorld("loja", {
   removerUsuario: pedir("admin:removerUsuario"),
   autorizarDesconto: pedir("descontos:autorizar"),
 
-  // operador do caixa
-  operadorAtual: pedir("operador:estado"),
-  entrarOperador: pedir("operador:entrar"),
-  sairOperador: pedir("operador:sair"),
+  // tela inicial e quem atende
+  entrarNaTela: pedir("acesso:entrar"),
+  mudarDeLugar: pedir("acesso:mudar"),
+  voltarAoInicio: pedir("acesso:inicio"),
+  sairDaPessoa: pedir("acesso:sair"),
+  entrarComoDono: pedir("acesso:dono"),
+  pedidosDoDia: pedir("relatorio:dia"),
+  imprimirPedidosDoDia: pedir("relatorio:imprimir"),
+  entrarComoVendedor: pedir("atendente:entrar"),
+
+  // abas Caixa e Galpão
+  separarNoGalpao: pedir("galpao:separar"),
+  imprimirDoGalpao: pedir("galpao:imprimir"),
+  trocarCaixa: pedir("caixa:trocar"),
+  abrirCaixa: pedir("caixa:abrir"),
+  imprimirAbertura: pedir("caixa:abertura"),
+  situacaoDoCaixa: pedir("caixa:situacao"),
+  movimentarCaixa: pedir("caixa:movimentar"),
+  fecharCaixa: pedir("caixa:fechar"),
+  listarFechamentos: pedir("fechamentos:listar"),
+  obterFechamento: pedir("fechamentos:ler"),
+  imprimirFechamento: pedir("fechamentos:imprimir"),
+  filaDoCaixa: pedir("caixa:listar"),
+  receberNoCaixa: pedir("caixa:receber"),
+  tirarDoCaixa: pedir("caixa:tirar"),
+  imprimirDoCaixa: pedir("caixa:imprimir"),
 
   // orçamentos e televendas
   listarOrcamentos: pedir("orcamentos:listar"),
   criarOrcamento: pedir("orcamentos:criar"),
+  meusOrcamentos: pedir("orcamentos:meus"),
+  corrigirOrcamento: pedir("orcamentos:corrigir"),
   mudarSituacao: pedir("orcamentos:situacao"),
   apagarOrcamentos: pedir("orcamentos:apagar"),
   abrirPdf: pedir("orcamentos:pdf"),
+  imprimirNotinha: pedir("orcamentos:notinha"),
   imprimir: pedir("orcamentos:imprimir"),
 
   // robô do WhatsApp
   pedidosDoRobo: pedir("robo:pedidos"),
   roboRecebido: pedir("robo:recebido"),
   salvarRobo: pedir("robo:salvar"),
+
+  // aba Chatbot
+  estadoChatbot: pedir("chatbot:estado"),
+  areaChatbot: pedir("chatbot:area"),
+  tentarChatbot: pedir("chatbot:tentar"),
+  rodarChatbotAqui: pedir("chatbot:aqui"),
+  aoMudarChatbot: ouvir("chatbot:mudou"),
 
   // configurações
   obterPreferencias: pedir("preferencias:obter"),

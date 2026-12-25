@@ -1,4 +1,4 @@
-# Gera o instalador do programa (Orcamentos-Setup-X.Y.Z.exe).
+# Gera o instalador do programa (Alencar-Central-Setup-X.Y.Z.exe).
 #
 # Quando roda:
 #   - quando um Release é publicado (aba Releases → Draft a new release → tag v0.1.0 → Publish).

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="programa/tela/icones/icone-192.png" width="88" alt="Ícone do programa Orçamentos">
+<img src="programa/tela/icones/icone-192.png" width="88" alt="Ícone do Alencar Central">
 
-# Orçamentos — Cervejão Alencar
+# Alencar Central — Cervejão Alencar
 
 **Programa de orçamentos, balcão e televendas para Windows.**
 Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até 1 minuto — e o programa continua funcionando sem internet.
@@ -27,10 +27,10 @@ Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até
 |---|---|
 | 🔎 **Consulta e orçamento (balcão)** | Busca por nome, código, marca ou **código de barras** (funciona com leitor). Quantidade por unidade, fardo/caixa e preço de comércio. |
 | 📋 **Orçamento por lista** | Cola a lista do cliente (`2 fardos coca 2l`, `heineken 269 x3`…) e o programa acha os produtos. Você confere e ajusta antes de adicionar. |
-| 🛵 **Televendas** | Pedido com entrega: cliente, endereço, pagamento (Pix, dinheiro com troco, cartão) e taxa. Imprime a **comanda do entregador** e a **nota do cliente**. |
+| 🛵 **Vendas > Entrega** | Pedido com entrega: cliente, endereço, pagamento (Pix, dinheiro com troco, cartão) e taxa. Imprime a **comanda do entregador** e a **nota do cliente**. |
 | 🧾 **Cupom com Pix** | Impressora térmica (ex.: Elgin i9) com **QR Code do Pix já com o valor**. O PDF também sai com o QR. *Não é documento fiscal.* |
-| 👥 **Funcionários e cargos** | Código + senha por pessoa. Proprietário, Administrativo, Caixa… Cada orçamento registra **quem atendeu**. |
-| 🏷️ **Desconto especial** | Só com código e senha, respeitando o limite (%) de cada pessoa. O cupom mostra quem autorizou. |
+| 👥 **Funcionários e cargos** | Cada pessoa entra com código e senha e abre só o que é do cargo dela. Cada orçamento registra **quem atendeu**. |
+| 🏷️ **Desconto especial** | Até o limite (%) do vendedor, direto. Acima dele, com código e senha do patrão. O cupom mostra quem autorizou. |
 | 📦 **Cadastro de produtos** | Cadastrar, editar e excluir num **rascunho**; tudo vai para o GitHub de uma vez, com a senha de quem pode. |
 | ⏱️ **Preços sempre em dia** | Confere o GitHub **a cada minuto**, sem API, e guarda uma cópia para trabalhar **sem internet**. |
 | 🔄 **Atualiza sozinho** | Ao abrir, procura versão nova nos Releases, baixa e avisa "Reiniciar e atualizar". |
@@ -53,28 +53,29 @@ Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até
 
 ## ⬇️ Instalar
 
-1. Em **[Releases](https://github.com/Nicknrss/AlencCeverj/releases/latest)**, baixe o `Orcamentos-Setup-<versão>.exe`.
+1. Em **[Releases](https://github.com/Nicknrss/AlencCeverj/releases/latest)**, baixe o `Alencar-Central-Setup-<versão>.exe`.
 2. Abra o instalador. O Windows pode mostrar **"O Windows protegeu o computador"** (o programa não tem assinatura digital paga): clique em **Mais informações → Executar assim mesmo**.
-3. Pronto: atalho **Orçamentos** na Área de Trabalho. As próximas versões chegam sozinhas.
+3. Pronto: atalho **Alencar Central** na Área de Trabalho. As próximas versões chegam sozinhas.
 
 ## 🚀 Primeiros passos (uma vez em cada computador)
 
 1. **Configurações → Cadastrar o primeiro proprietário** (código, nome e senha).
-2. **Novo funcionário** para cada pessoa: código, nome, **cargo**, senha e desconto máximo.
+2. **Novo funcionário** para cada pessoa: código, nome, senha, **cargo** e desconto máximo.
 3. **Impressão:** escolha a impressora térmica e clique em **Imprimir cupom de teste**.
 4. **Pix do cupom** (área do proprietário): chave, nome de quem recebe e cidade.
 5. **GitHub** (área do proprietário): cole o token para poder cadastrar produtos pelo programa — veja [Token do GitHub](#-token-do-github).
-6. No dia a dia, quem atende clica em **Entrar no caixa** (embaixo da barra lateral).
+6. No dia a dia, escolha na tela inicial o que usar. Entre com o seu código e senha.
 
 ## 🧭 Usando
 
 <details>
-<summary><b>Balcão (Consulta)</b></summary>
+<summary><b>Vendas > Balcão</b></summary>
 
 - Digite o nome, código ou passe o leitor de código de barras. `/` ou `Ctrl+K` volta para a busca.
 - No produto aberto: quantidade por modalidade (unidade, fardo, comércio) e **Enter** adiciona.
 - **Aplicar desconto especial**: % ou R$, motivo, código e senha de quem autoriza.
-- **Gerar orçamento**: salva com quem atendeu, imprime o cupom (se houver térmica) e/ou gera o PDF.
+- **Enviar para o caixa**, **Enviar para o galpão primeiro** ou **Receber agora (venda direta)**. Cada orçamento ganha um código próprio, impresso na notinha.
+- **Meus orçamentos**: pesquise pelo código, altere e mande corrigido enquanto não foi pago. Se o galpão já imprimiu, ele recebe o que tirar e o que pôr e imprime de novo.
 </details>
 
 <details>
@@ -97,12 +98,12 @@ uma duzia amstel latao
 </details>
 
 <details>
-<summary><b>Televendas</b></summary>
+<summary><b>Vendas > Entrega</b></summary>
 
 1. Cliente e endereço (obrigatórios), telefone, número, bairro, complemento e referência.
 2. Itens pela busca ou **Colar lista**.
 3. Pagamento: **Pix**, **Dinheiro** (com "troco para" — o programa calcula quanto levar) ou **Cartão**; taxa de entrega e observação.
-4. **Emitir pedido e imprimir** → **comanda de entrega** + **nota do cliente** (com QR do Pix quando for Pix).
+4. **Enviar para o caixa** ou **Enviar para o galpão primeiro** → **comanda de entrega** + **nota do cliente** (com QR do Pix quando for Pix).
 5. **Pedidos de hoje**: *Saiu para entrega → Entregue* (ou Cancelar), reimprimir e PDF.
 </details>
 
@@ -121,16 +122,27 @@ uma duzia amstel latao
 - **Apagar** (marcados ou tudo): só **proprietário**, com código + senha na hora. A numeração nunca volta para trás e os PDFs salvos continuam em `Documentos\Orçamentos`.
 </details>
 
+<details>
+<summary><b>Caixa do dia e acesso do dono</b></summary>
+
+- **Abrir o caixa** pede o dinheiro da gaveta e imprime a nota com data, hora, nome, função e valor.
+- Só quem está no caixa vê e recebe os orçamentos dos vendedores.
+- O dono vê os pedidos do dia e os fechamentos na **Área do dono** e no painel web (**Vendas**). Para ver fora da loja, veja [`servidor/LEIA-ME.md`](servidor/LEIA-ME.md).
+</details>
+
 ## 👥 Cargos e permissões
 
-| Cargo | Consulta e orçamento | Televendas | Produtos (cadastrar/editar/excluir) | Funcionários, Pix, token, apagar histórico |
-|---|:---:|:---:|:---:|:---:|
-| **Proprietário** | ✅ | ✅ | ✅ | ✅ |
-| **Administrativo** | ✅ | ✅ | ✅ | — |
-| **Caixa** e outros | ✅ | ✅ | — | — |
+| Cargo | Vendas | Caixa | Galpão | Chatbot e Histórico | Salvar produtos | Funcionários, Pix, token, apagar histórico |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Proprietário** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Administrativo** | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Gerente** | ✅ | ✅ | ✅ | ✅ | — | — |
+| **Vendedor** e outros | ✅ | ✅ | — | ✅ | — | — |
+| **Caixa** | — | ✅ | — | — | — | — |
+| **Galpão** | — | — | ✅ | — | — | — |
 
 - Pode haver vários proprietários (nunca zero). O **desconto máximo (%)** é definido por pessoa.
-- As regras ficam na tabela `PERMISSOES` em [`programa/seguranca.js`](programa/seguranca.js).
+- As regras ficam nas tabelas `PERMISSOES` e `TELAS_DO_CARGO` em [`programa/seguranca.js`](programa/seguranca.js).
 
 ## 🖨️ Impressão e Pix
 
@@ -195,6 +207,7 @@ O botão **Salvar e testar** confere se o token grava de verdade (sem mudar nada
 
 ## 🔒 Segurança e privacidade
 
+- O programa já se chamou "Orçamentos"; a pasta dos dados continua com esse nome para não perder nada.
 - Senhas dos funcionários ficam **só no computador** (`%APPDATA%\Orçamentos\seguranca.json`), guardadas como hash *scrypt* — nunca no GitHub, porque o repositório é público.
 - 5 tentativas erradas seguidas: espera de 30 segundos.
 - Orçamentos, clientes e pedidos ficam **só no computador** (`%APPDATA%\Orçamentos\orcamentos.json`).
@@ -227,7 +240,7 @@ AlencCeverj/
 │  ├─ main.js                  ← liga tudo e abre a janela
 │  ├─ sincronizacao.js         ← lê o catálogo do GitHub (sem API) e guarda a cópia local
 │  ├─ github.js                ← grava as alterações de produtos (API + token), num commit só
-│  ├─ seguranca.js             ← funcionários, cargos/permissões, operador do caixa e descontos
+│  ├─ seguranca.js             ← funcionários, cargos/permissões e descontos
 │  ├─ orcamentos.js            ← orçamentos e pedidos de televendas + página do PDF
 │  ├─ cupom.js / pix.js        ← cupom térmico (nota e comanda) e Pix copia e cola
 │  ├─ impressao.js             ← envia o cupom direto para a impressora térmica

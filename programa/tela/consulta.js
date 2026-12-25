@@ -311,11 +311,25 @@ function controleQuantidade(campo, aoMudar) {
   );
 }
 
+// Escolheu na busca. Na venda direta, bipou = já entra 1 unidade; bipar de novo soma mais uma.
+function escolherProduto(produto, lido) {
+  const unidade = precoDe(produto, "UNIDADE_NORMAL");
+  const bipou = produto.codigo_barras && lido.trim() === produto.codigo_barras;
+  if (vendaDireta && !atendente && bipou && unidade && unidade.valor_centavos !== null) {
+    adicionarAoCarrinho(produto, unidade, 1);
+    aviso(`${produto.nome}: + 1 unidade`);
+    buscaConsulta.limpar();
+    buscaConsulta.focar();
+    return;
+  }
+  abrirProduto(produto);
+}
+
 function abrirProduto(produto) {
   const linhas = [];
   const totalProduto = el("strong", {}, formatarReais(0));
   const botaoAdicionar = el("button", { class: "botao botao-principal", disabled: true, onclick: adicionar },
-    "Adicionar ao orçamento", TEM_TECLADO ? el("kbd", {}, "Enter") : null);
+    "Adicionar", TEM_TECLADO ? el("kbd", {}, "Enter") : null);
 
   const corpo = produto.precos.filter((preco) => !preco.oculto).map((preco) => {
     const disponivel = preco.valor_centavos !== null;
@@ -386,12 +400,13 @@ function abrirProduto(produto) {
     }
   }
 
-  function adicionar() {
+  async function adicionar() {
     const escolhidas = linhas.filter((linha) => quantidade(linha) > 0);
     if (escolhidas.length === 0) {
       aviso("Digite a quantidade antes de adicionar.", true);
       return;
     }
+    if (!(await garantirAtendente())) return;
     for (const linha of escolhidas) adicionarAoCarrinho(produto, linha.preco, quantidade(linha));
     aviso(`${produto.nome}: ${escolhidas.map((l) => `${quantidade(l)} × ${l.preco.nome.toLowerCase()}`).join(", ")}`);
     voltarParaBusca();
@@ -443,9 +458,55 @@ function carregarCarrinho() {
   }
 }
 
+// Quem está atendendo este orçamento: quem entrou em Vendas, ou quem assumiu em "trocar".
+const CHAVE_ATENDENTE = "atendente-do-orcamento";
+let atendente = null;
+try { atendente = JSON.parse(localStorage.getItem(CHAVE_ATENDENTE)); } catch { /* começa sem */ }
+
+// Orçamento já enviado que voltou para mudar (meus.js): { uid, codigo, versao, impresso }
+const CHAVE_CORRECAO = "orcamento-em-correcao";
+let corrigindo = null;
+try { corrigindo = JSON.parse(localStorage.getItem(CHAVE_CORRECAO)); } catch { /* começa sem */ }
+
+async function garantirAtendente({ trocar = false } = {}) {
+  if (atendente && !trocar) return true;
+  if (vendaDireta && !trocar) return true;
+  const novo = trocar ? await trocarVendedor() : vendedorDaqui() || (await pedirEntrada());
+  if (!novo) return false;
+  atendente = novo;
+  vendaDireta = false;
+  if (desconto && desconto.proprio) desconto = null;      // era o desconto de outra pessoa
+  salvarCarrinho();
+  return true;
+}
+
+function desenharAtendente() {
+  const caixa = document.getElementById("atendente-orcamento");
+  const aviso1 = document.getElementById("correcao-orcamento");
+  aviso1.hidden = !corrigindo;
+  if (corrigindo) substituir(aviso1, el("strong", {}, `Corrigindo o ${corrigindo.codigo}. `), `${textoDaCorrecao(corrigindo)} `, el("button", { type: "button", class: "botao-link", onclick: esvaziarOrcamento }, "Desistir da correção"));
+  caixa.hidden = Boolean(corrigindo) || (!atendente && !vendaDireta);
+  if (caixa.hidden) return;
+  substituir(caixa, el("span", {}, atendente ? `Atendente: ${atendente.nome}` : "Venda direta no caixa"),
+    el("button", { type: "button", class: "botao-link", onclick: () => garantirAtendente({ trocar: true }) }, atendente ? "trocar" : "pôr vendedor"));
+}
+
+// Orçamento gerado ou apagado: o próximo é de quem está em Vendas.
+function esvaziarOrcamento() {
+  carrinho = [];
+  desconto = null;
+  atendente = null;
+  if (corrigindo) { document.getElementById("cliente").value = ""; document.getElementById("observacao").value = ""; }
+  corrigindo = null;
+  vendaDireta = caixaSoRecebe();
+  salvarCarrinho();
+}
+
 function salvarCarrinho() {
   try {
+    localStorage.setItem(CHAVE_ATENDENTE, JSON.stringify(atendente));
     localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(carrinho));
+    localStorage.setItem(CHAVE_CORRECAO, JSON.stringify(corrigindo));
   } catch {
     // sem armazenamento (ex.: aba anônima): o orçamento só vale até fechar a página
   }
@@ -485,6 +546,7 @@ function removerItem(item) {
 }
 
 function desenharOrcamento() {
+  desenharAtendente();
   const contador = document.getElementById("contador");
   contador.hidden = carrinho.length === 0;
   contador.textContent = carrinho.length;
@@ -507,7 +569,17 @@ function desenharOrcamento() {
   const subtotal = subtotalDoCarrinho();
   desenharContas(subtotal);
   document.getElementById("total-orcamento").textContent = formatarReais(subtotal - centavosDoDesconto(subtotal));
+  const direta = vendaDireta && !atendente;
+  document.body.dataset.direta = direta ? "sim" : "";
+  desenharDiretaEmAndamento();
+  document.getElementById("titulo-orcamento").textContent = direta ? "Venda direta" : corrigindo ? "Corrigir orçamento" : "Orçamento";
   document.getElementById("botao-gerar").disabled = carrinho.length === 0;
+  document.getElementById("botao-gerar").textContent = direta ? "Receber" : corrigindo ? "Mandar corrigido para o caixa" : "Enviar para o caixa";
+  document.getElementById("botao-galpao").textContent = corrigindo ? "Mandar corrigido para o galpão" : "Enviar para o galpão primeiro";
+  document.getElementById("botao-receber-ja").disabled = carrinho.length === 0;
+  document.getElementById("botao-receber-ja").hidden = direta || Boolean(corrigindo) || !podeReceberAqui();
+  document.getElementById("botao-galpao").disabled = carrinho.length === 0;
+  document.getElementById("botao-galpao").hidden = direta;
 }
 
 function linhaDoCarrinho(item) {
@@ -552,12 +624,12 @@ function atualizarPrecosDoCarrinho() {
 }
 
 // =====================================================================
-// 6. DESCONTO ESPECIAL (precisa de senha administrativa)
+// 6. DESCONTO ESPECIAL (até o limite de quem atende; acima dele, código e senha da chefia)
 // =====================================================================
 // O desconto vale para o total do orçamento. Cada pessoa tem um limite (%) definido pelo
 // proprietário em Configurações. A autorização vale para UM orçamento e por 10 minutos.
 
-let desconto = null;   // { tipo: "percentual"|"valor", valor, motivo, autorizacao, nome, descontoMaximo }
+let desconto = null;   // { tipo: "percentual"|"valor", valor, motivo, autorizacao, nome, descontoMaximo, proprio }
 
 function subtotalDoCarrinho() {
   return carrinho.reduce((soma, item) => soma + item.precoCentavos * item.quantidade, 0);
@@ -590,6 +662,9 @@ function abrirDesconto() {
   const campoValor = el("input", { class: "campo campo-dinheiro", type: "text", inputMode: "decimal", placeholder: "10" });
   const campoMotivo = el("input", { class: "campo", type: "text", maxLength: 200, placeholder: "Ex.: cliente antigo, compra grande" });
   const credenciais = camposCredenciais();
+  const limite = atendente ? atendente.descontoProprio : 0;
+  const chefia = [el("h3", { class: "c6 subtitulo-form" }, "Código e senha do patrão"), ...credenciais.campos];
+  const cabeNoLimite = (d) => limite > 0 && d.percentual <= limite + 1e-9;
   const previa = el("div", { class: "mensagem info" });
   const rotuloValor = el("span", {}, "Desconto (%)");
 
@@ -606,20 +681,23 @@ function abrirDesconto() {
   function atualizarPrevia() {
     rotuloValor.textContent = tipo === "percentual" ? "Desconto (%)" : "Desconto (R$)";
     campoValor.placeholder = tipo === "percentual" ? "10" : "25,00";
+    let proprio = limite > 0;            // enquanto não digita, não assusta com a senha
     try {
       const d = lerDesconto();
+      proprio = cabeNoLimite(d);
       previa.className = "mensagem info";
       previa.textContent = `Subtotal ${formatarReais(subtotal)} − ${formatarReais(d.centavos)} (${d.percentual.toFixed(2).replace(".", ",")}%) = ${formatarReais(subtotal - d.centavos)}`;
     } catch (erro) {
       previa.className = "mensagem info";
       previa.textContent = campoValor.value.trim() ? erro.message : `Subtotal do orçamento: ${formatarReais(subtotal)}`;
     }
+    chefia.forEach((c) => { c.hidden = proprio; });
   }
   campoValor.addEventListener("input", atualizarPrevia);
 
   abrirModal({
     titulo: "Desconto especial",
-    descricao: "Só com código e senha de funcionário. Cada pessoa tem um limite de desconto definido pelo proprietário.",
+    descricao: limite > 0 ? `${atendente.nome} pode dar até ${String(limite).replace(".", ",")}%. Acima disso, o patrão autoriza.` : "O patrão autoriza com o código e a senha dele.",
     corpo: el("div", { class: "formulario" },
       el("div", { class: "grade" },
         el("div", { class: "rotulo c6" }, el("span", {}, "Tipo"),
@@ -628,15 +706,21 @@ function abrirDesconto() {
         el("label", { class: "rotulo c2" }, rotuloValor, campoValor),
         rotulo("Motivo (opcional)", campoMotivo, { classe: "c4" }),
         el("div", { class: "c6" }, previa),
-        el("h3", { class: "c6 subtitulo-form" }, "Quem autoriza"),
-        credenciais.campos),
+        chefia),
     ),
     acoes: [
       { texto: "Cancelar" },
       {
-        texto: "Autorizar desconto", principal: true, textoEsperando: "Conferindo…",
+        texto: "Aplicar desconto", principal: true, textoEsperando: "Conferindo…",
         aoClicar: async (modal) => {
           const d = lerDesconto();
+          if (cabeNoLimite(d)) {
+            desconto = { tipo: d.tipo, valor: d.valor, motivo: campoMotivo.value.trim(), autorizacao: null, proprio: true, nome: atendente.nome, descontoMaximo: limite };
+            modal.fechar();
+            desenharOrcamento();
+            aviso("Desconto aplicado.");
+            return;
+          }
           const autorizacao = await window.loja.autorizarDesconto({ ...credenciais.ler(), percentual: d.percentual });
           desconto = {
             tipo: d.tipo, valor: d.valor, motivo: campoMotivo.value.trim(),
@@ -682,48 +766,71 @@ function desenharContas(subtotal) {
 }
 
 // =====================================================================
-// 7. GERAR O ORÇAMENTO, PDF E IMPRESSÃO
+// 7. GERAR O ORÇAMENTO E IMPRIMIR
 // =====================================================================
 
-async function gerarOrcamento() {
-  const botao = document.getElementById("botao-gerar");
+// paraGalpao: o vendedor escolhe entre mandar direto para o caixa ou separar no galpão primeiro
+// naHora: o vendedor mesmo recebe, sem passar pelo caixa (venda direta no nome dele)
+async function gerarOrcamento(paraGalpao, naHora = false) {
+  const botoes = ["botao-gerar", "botao-galpao", "botao-receber-ja"].map((id) => document.getElementById(id));
   const campoCliente = document.getElementById("cliente");
   const campoObservacao = document.getElementById("observacao");
-  botao.disabled = true;
+  botoes.forEach((b) => { b.disabled = true; });
 
   try {
-    // todo orçamento leva o nome e o código de quem está no caixa
-    if (!(await garantirOperador())) return;
-    const orcamento = await window.loja.criarOrcamento({
+    if (!(await garantirAtendente())) return;
+    if (naHora && !(await conferirCaixaDaqui())) return;
+    const pedido = {
+      direta: naHora,
+      atendente: atendente && atendente.codigo,
+      vendaDireta: !atendente && vendaDireta,
       cliente: campoCliente.value,
       observacao: campoObservacao.value,
+      galpao: paraGalpao,
       itens: carrinho.map((item) => ({
         codigo: item.codigo,
         modalidade: item.modalidade,
         quantidade: item.quantidade,
       })),
       desconto: desconto
-        ? { tipo: desconto.tipo, valor: desconto.valor, motivo: desconto.motivo, autorizacao: desconto.autorizacao }
+        ? { tipo: desconto.tipo, valor: desconto.valor, motivo: desconto.motivo, autorizacao: desconto.autorizacao, manter: desconto.manter }
         : null,
-    });
+    };
+    if (corrigindo) {
+      const pronto = await window.loja.corrigirOrcamento(corrigindo.uid, { ...pedido, versao: corrigindo.versao });
+      esvaziarOrcamento();
+      document.getElementById("resultado-orcamento").replaceChildren(el("div", { class: "sucesso" }, el("p", {}, avisoDeCorrigido(pronto)),
+        el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-secundario", onclick: () => imprimirNotinha(pronto.orcamento.uid) }, icone("impressora"), "Imprimir a notinha"))));
+      if (!pronto.orcamento.galpao && preferenciasTela.imprimirAoGerar) await imprimirNotinha(pronto.orcamento.uid);
+      return;
+    }
+    const orcamento = await window.loja.criarOrcamento(pedido);
 
-    carrinho = [];
-    desconto = null;
+    const receberJa = vendaDireta || caixaSoRecebe();
     campoCliente.value = "";
     campoObservacao.value = "";
-    salvarCarrinho();
+    esvaziarOrcamento();
+    if (naHora) {
+      document.getElementById("resultado-orcamento").replaceChildren(el("div", { class: "sucesso" }, el("p", {}, el("strong", {}, `Venda direta ${orcamento.codigo}`), ` · total ${formatarReais(orcamento.total_centavos)}`), el("p", { class: "fraco pequeno" }, "Se não receber agora, ela fica em Meus orçamentos.")));
+      await receberOrcamento({ uid: orcamento.uid, orcamento, situacao: "esperando" });
+      return;
+    }
+    if (receberJa) {
+      document.getElementById("resultado-orcamento").replaceChildren();
+      await receberNaHora(orcamento);
+      return;
+    }
 
     document.getElementById("resultado-orcamento").replaceChildren(
       el("div", { class: "sucesso" },
-        el("p", {}, el("strong", {}, `Orçamento nº ${orcamento.id} gerado`),
+        el("p", {}, el("strong", {}, `Orçamento ${orcamento.codigo} gerado`),
           ` · total ${formatarReais(orcamento.total_centavos)}`),
-        el("p", { class: "fraco pequeno" }, `Atendido por ${orcamento.atendente.nome} (cód. ${orcamento.atendente.codigo})`),
+        el("p", { class: "fraco pequeno" }, `Atendido por ${orcamento.atendente.nome} (cód. ${orcamento.atendente.codigo}). ${orcamento.galpao ? "Foi para o galpão separar." : "Foi para o caixa."}`),
         el("div", { class: "linha-acoes" },
-          botaoImprimir(orcamento.id, "botao botao-principal", [icone("impressora"), "Imprimir cupom"]),
-          botaoPdf(orcamento.id, "botao botao-secundario", [icone("documento"), "Abrir PDF"])),
+          el("button", { type: "button", class: "botao botao-secundario", onclick: () => imprimirNotinha(orcamento.id) }, icone("impressora"), "Imprimir a notinha")),
       ),
     );
-    await depoisDeGerar(orcamento);
+    if (!orcamento.galpao && preferenciasTela.imprimirAoGerar) await imprimirNotinha(orcamento.id);       // no galpão quem imprime são eles
   } catch (erro) {
     const mensagem = erroDoPrograma(erro);
     if (/autorização do desconto venceu/i.test(mensagem)) {
@@ -732,25 +839,21 @@ async function gerarOrcamento() {
     }
     aviso(mensagem, true);
   } finally {
-    botao.disabled = carrinho.length === 0;
+    botoes.forEach((b) => { b.disabled = carrinho.length === 0; });
   }
 }
 
 // Preferências da impressão (carregadas no início e atualizadas em Configurações)
 let preferenciasTela = { impressoraCupom: "", imprimirAoGerar: true };
 
-// Com impressora térmica: imprime o cupom sozinho. Sem: abre o PDF.
-async function depoisDeGerar(orcamento) {
-  if (preferenciasTela.impressoraCupom && preferenciasTela.imprimirAoGerar) {
-    try {
-      const resultado = await window.loja.imprimir(orcamento.id);
-      aviso(`Impresso: ${resultado.cupons.join(" + ").toLowerCase()}.`);
-    } catch (erro) {
-      aviso(`O orçamento foi salvo, mas não imprimiu: ${erroDoPrograma(erro)}`, true);
-    }
-  } else if (orcamento.tipo !== "televenda") {
-    const arquivo = await window.loja.abrirPdf(orcamento.id);
-    aviso(`PDF salvo em ${arquivo}`);
+// Logo depois de enviar para o caixa sai a notinha com os itens, para a pessoa buscar o que estiver por perto.
+// A nota com o preço e o Pix sai no caixa. O PDF só é feito pelo Histórico.
+async function imprimirNotinha(id) {
+  try {
+    await window.loja.imprimirNotinha(id);
+    aviso("Notinha dos itens impressa.");
+  } catch (erro) {
+    aviso(`O pedido foi enviado, mas a notinha não imprimiu: ${erroDoPrograma(erro)}`, true);
   }
 }
 
@@ -790,10 +893,8 @@ async function limparOrcamento() {
   if (carrinho.length === 0) return;
   const ok = await confirmarAcao({ titulo: "Limpar o orçamento?", descricao: "Todos os itens deste orçamento serão apagados.", botao: "Limpar", perigo: true });
   if (!ok) return;
-  carrinho = [];
-  desconto = null;
   document.getElementById("resultado-orcamento").replaceChildren();
-  salvarCarrinho();
+  esvaziarOrcamento();
 }
 
 // =====================================================================
@@ -839,6 +940,12 @@ async function apagarDoHistorico(ids) {
   carregarHistorico();
 }
 
+function situacaoNoCaixa({ caixa }) {
+  if (!caixa) return el("span", { class: "fraco" }, "—");      // feito antes de existir a aba Caixa
+  if (caixa.situacao === "recebido") return el("span", { class: "etiqueta ok" }, `Pago em ${{ pix: "Pix", dinheiro: "dinheiro", cartao: "cartão" }[caixa.recebimento.pagamento]}`);
+  return caixa.situacao === "cancelado" ? el("span", { class: "etiqueta" }, "Não levou") : el("span", { class: "etiqueta alerta" }, "Esperando");
+}
+
 async function carregarHistorico() {
   const orcamentos = await window.loja.listarOrcamentos();
   historicoIds = orcamentos.map((o) => o.id);
@@ -846,17 +953,17 @@ async function carregarHistorico() {
   atualizarMarcados();
   document.getElementById("tabela-orcamentos").replaceChildren(
     ...(orcamentos.length === 0
-      ? [linhaVazia(10, "Nenhum orçamento ainda.")]
+      ? [linhaVazia(11, "Nenhum orçamento ainda.")]
       : orcamentos.map((o) =>
           el("tr", {},
             el("td", { class: "coluna-marcar" }, el("input", {
               type: "checkbox", checked: historicoMarcados.has(o.id), "aria-label": `Marcar o nº ${o.id}`,
               onchange: (e) => { if (e.target.checked) historicoMarcados.add(o.id); else historicoMarcados.delete(o.id); atualizarMarcados(); },
             })),
-            el("td", {}, el("strong", {}, `#${o.id}`)),
+            el("td", {}, el("strong", {}, o.codigo || `#${o.id}`), o.codigo ? el("span", { class: "fraco" }, ` nº ${o.id}`) : null),
             el("td", {}, o.tipo === "televenda"
-              ? el("span", { class: "etiqueta destaque" }, "Televendas")
-              : el("span", { class: "etiqueta" }, "Balcão")),
+              ? el("span", { class: "etiqueta destaque" }, "Entrega")
+              : el("span", { class: "etiqueta" }, o.direta || (o.atendente && o.atendente.codigo === "CAIXA") ? "Venda direta" : "Orçamento")),
             el("td", { class: "fraco" }, formatarData(o.criado_em)),
             el("td", {}, o.cliente || el("span", { class: "fraco" }, "—")),
             el("td", {}, o.atendente ? `${o.atendente.nome} (${o.atendente.codigo})` : el("span", { class: "fraco" }, "—")),
@@ -866,6 +973,7 @@ async function carregarHistorico() {
                   `− ${formatarReais(o.desconto.centavos)} · ${o.desconto.autorizado_por}`)
               : el("span", { class: "fraco" }, "—")),
             el("td", { class: "num" }, el("strong", {}, formatarReais(o.total_centavos))),
+            el("td", {}, situacaoNoCaixa(o)),
             el("td", { class: "num" },
               botaoPdf(o.id, "botao-link", "PDF"),
               " · ",

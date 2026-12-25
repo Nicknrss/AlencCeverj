@@ -177,18 +177,19 @@ function conferirLista(linhas) {
       { texto: "Voltar e editar o texto", aoClicar: (m) => { m.fechar(); abrirLista(); } },   // mantém o destino
       {
         texto: "Adicionar ao orçamento", principal: true,
-        aoClicar: (m) => {
+        aoClicar: async (m) => {
           const validas = linhas.filter((l) => precoDaLinha(l) && l.quantidade > 0);
           if (validas.length === 0) throw new Error("Nenhuma linha tem produto escolhido.");
-          m.fechar();
-          textoDaLista = "";
           if (destinoDaLista) {
             // Televendas: os itens vão para o pedido de entrega
-            destinoDaLista(validas.map((l) => ({ produto: l.produto, modalidade: l.modalidade, quantidade: l.quantidade })));
+            if (!(await destinoDaLista(validas.map((l) => ({ produto: l.produto, modalidade: l.modalidade, quantidade: l.quantidade }))))) return;     // sem código: a lista continua aberta
           } else {
+            if (!(await garantirAtendente())) return;
             for (const l of validas) adicionarAoCarrinho(l.produto, precoDaLinha(l), l.quantidade);
             mostrarTela("consulta");
           }
+          m.fechar();
+          textoDaLista = "";
           aviso(`${plural(validas.length, "item adicionado", "itens adicionados")} ${destinoDaLista ? "ao pedido" : "ao orçamento"}.`);
         },
       },

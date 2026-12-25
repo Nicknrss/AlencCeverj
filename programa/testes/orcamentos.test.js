@@ -50,7 +50,7 @@ test("o preço vem do catálogo (nunca da tela), o total é em centavos e grava 
 });
 
 test("sem ninguém no caixa não gera orçamento", () => {
-  assert.throws(() => novo().criar({ itens: FARDO_COCA }, CATALOGO, null, null), /Entre no caixa/);
+  assert.throws(() => novo().criar({ itens: FARDO_COCA }, CATALOGO, null, null), /Digite o seu código/);
 });
 
 test("recusa produto que saiu do catálogo, modalidade que não vende e quantidade errada", () => {

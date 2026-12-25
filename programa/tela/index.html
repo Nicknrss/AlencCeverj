@@ -4,27 +4,32 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'">
-  <title>Orçamentos</title>
+  <title>Alencar Central</title>
   <link rel="icon" href="icones/icone-192.png">
   <link rel="stylesheet" href="style.css">
-  <!-- a ordem importa: base → consulta → lista → produtos → televendas → configurações → início -->
+  <!-- a ordem importa: base → consulta → lista → produtos → televendas → caixa → galpão → configurações → início → chatbot -->
   <script src="base.js" defer></script>
   <script src="consulta.js" defer></script>
   <script src="lista-leitor.js" defer></script>
   <script src="lista.js" defer></script>
   <script src="produtos.js" defer></script>
   <script src="televendas.js" defer></script>
+  <script src="caixa.js" defer></script>
+  <script src="fechamento.js" defer></script>
+  <script src="galpao.js" defer></script>
   <script src="configuracoes.js" defer></script>
+  <script src="meus.js" defer></script>
   <script src="inicio.js" defer></script>
+  <script src="chatbot.js" defer></script>
 </head>
-<body data-tela="consulta">
+<body data-tela="inicio">
 
   <!-- ===== barra lateral (recolhível) ===== -->
   <aside class="lateral">
     <div class="marca">
       <img class="marca-icone" src="icones/icone-192.png" alt="">
       <div class="so-aberta">
-        <span class="marca-nome">Orçamentos</span>
+        <span class="marca-nome">Alencar Central</span>
         <span id="marca-loja" class="marca-loja"></span>
       </div>
       <button id="botao-recolher" class="botao-icone botao-recolher" type="button" title="Recolher a barra lateral (Ctrl+B)" aria-label="Recolher a barra lateral">
@@ -33,20 +38,33 @@
     </div>
 
     <nav class="nav" aria-label="Seções">
-      <button data-tela="consulta" class="ativa" title="Consulta (balcão)">
+      <button data-tela="inicio" title="Voltar ao início">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
+        <span class="so-aberta">Início</span>
+      </button>
+      <button data-tela="consulta" title="Vendas (balcão, entrega e WhatsApp)">
         <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <span class="so-aberta">Consulta</span>
+        <span class="so-aberta">Vendas</span>
         <span id="contador" class="contador" hidden>0</span>
       </button>
-      <button data-tela="televendas" title="Televendas (entrega)">
-        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
-        <span class="so-aberta">Televendas</span>
-        <span id="contador-televendas" class="contador" hidden>0</span>
+      <button data-tela="galpao" title="Galpão (separar pedidos)">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 16h10"/></svg>
+        <span class="so-aberta">Galpão</span>
+        <span id="contador-galpao" class="contador" hidden>0</span>
+      </button>
+      <button data-tela="caixa" title="Caixa (receber)">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM7 11V4h10v7M9.5 7.5h5"/><path d="M8 15h.01M12 15h.01M16 15h.01"/></svg>
+        <span class="so-aberta">Caixa</span>
+        <span id="contador-caixa" class="contador" hidden>0</span>
       </button>
       <button data-tela="produtos" title="Produtos">
         <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
         <span class="so-aberta">Produtos</span>
         <span id="contador-pendentes" class="contador contador-alerta" hidden title="Alterações não salvas">0</span>
+      </button>
+      <button data-tela="relatorio" title="Área do dono">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg>
+        <span class="so-aberta">Área do dono</span>
       </button>
       <button data-tela="historico" title="Histórico">
         <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -60,11 +78,6 @@
     </nav>
 
     <div class="lateral-rodape">
-      <!-- quem está no caixa: vai em todo orçamento -->
-      <button id="operador" class="operador" type="button" title="Quem está no caixa (clique para trocar)">
-        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
-        <span class="so-aberta" id="operador-texto">Entrar no caixa</span>
-      </button>
       <button id="estado-catalogo" class="estado-catalogo" data-situacao="iniciando" title="Clique para conferir os preços no GitHub agora">
         <span class="estado-ponto" aria-hidden="true"></span>
         <span id="estado-texto" class="so-aberta">Carregando preços…</span>
@@ -81,9 +94,41 @@
         <button id="botao-faixa-atualizar" class="botao botao-principal" type="button">Reiniciar e atualizar</button>
       </div>
 
+      <!-- Vendas é uma aba só: balcão, entrega e WhatsApp (cada um tem a sua tela, embaixo) -->
+      <div id="tipo-venda" class="tipo-venda segmentado" role="group" aria-label="Tipo de venda">
+        <button type="button" data-venda="consulta" aria-pressed="true">Balcão</button>
+        <button type="button" data-venda="televendas" aria-pressed="false">Entrega <span id="contador-televendas" class="contador" hidden>0</span></button>
+        <button type="button" data-venda="chatbot" aria-pressed="false">WhatsApp <span id="contador-chatbot" class="contador" hidden>0</span></button>
+        <button type="button" data-venda="meus" aria-pressed="false">Meus orçamentos</button>
+      </div>
+
+      <!-- ===== INÍCIO (escolher o que usar) ===== -->
+      <section id="tela-inicio" class="tela">
+        <div class="inicio-marca"><img src="icones/icone-192.png" alt=""><h1>O que você quer usar?</h1></div>
+        <div id="inicio-pessoa" class="atendente inicio-pessoa" hidden></div>
+        <div class="inicio-principais">
+            <button type="button" data-abrir="consulta"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><strong>Vendas</strong><span>Balcão, entrega e WhatsApp</span></button>
+            <button type="button" data-abrir="caixa"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM7 11V4h10v7M9.5 7.5h5"/><path d="M8 15h.01M12 15h.01M16 15h.01"/></svg><strong>Caixa</strong><span>Receber e fechar o dia</span></button>
+            <button type="button" data-abrir="galpao"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 16h10"/></svg><strong>Galpão</strong><span>Separar os pedidos</span></button>
+        </div>
+        <div class="inicio-outros">
+          <button type="button" class="botao botao-secundario" data-abrir="relatorio">Área do dono</button>
+          <button type="button" class="botao botao-secundario" data-abrir="historico">Histórico</button>
+          <button type="button" class="botao botao-secundario" data-abrir="produtos">Produtos</button>
+          <button type="button" class="botao botao-secundario" data-abrir="configuracoes">Configurações</button>
+        </div>
+      </section>
+
       <!-- ===== CONSULTA + ORÇAMENTO (balcão) ===== -->
       <section id="tela-consulta" class="tela">
         <div class="coluna-principal">
+          <div class="faixa-direta">
+            <button id="botao-voltar-caixa" class="botao botao-secundario" type="button">
+              <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+              <span id="texto-voltar-caixa">Voltar aos pedidos</span>
+            </button>
+            <span class="fraco pequeno">A venda direta fica guardada.</span>
+          </div>
           <div class="linha-busca">
             <div class="busca">
               <svg class="icone busca-icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -104,12 +149,14 @@
 
         <aside class="painel-orcamento" aria-label="Orçamento">
           <div class="painel-cabecalho">
-            <h2>Orçamento</h2>
+            <h2 id="titulo-orcamento">Orçamento</h2>
             <span id="resumo-itens" class="etiqueta">0 itens</span>
             <button id="botao-limpar" class="botao-texto">Limpar</button>
           </div>
           <div id="itens-orcamento" class="itens"></div>
           <div class="painel-rodape">
+            <div id="correcao-orcamento" class="mensagem alerta" hidden></div>
+            <div id="atendente-orcamento" class="atendente" hidden></div>
             <input id="cliente" class="campo" type="text" maxlength="100" placeholder="Cliente (opcional)">
             <textarea id="observacao" class="campo" maxlength="500" rows="2" placeholder="Observação (opcional)"></textarea>
             <div id="contas" class="contas"></div>
@@ -117,7 +164,11 @@
               <span>Total</span>
               <strong id="total-orcamento">R$ 0,00</strong>
             </div>
-            <button id="botao-gerar" class="botao botao-principal botao-largo botao-grande">Gerar orçamento</button>
+            <div class="enviar-para">
+              <button id="botao-gerar" type="button" class="botao botao-principal botao-largo botao-grande">Enviar para o caixa</button>
+              <button id="botao-galpao" type="button" class="botao botao-secundario botao-largo">Enviar para o galpão primeiro</button>
+              <button id="botao-receber-ja" type="button" class="botao botao-secundario botao-largo">Receber agora (venda direta)</button>
+            </div>
             <div id="resultado-orcamento"></div>
           </div>
         </aside>
@@ -127,7 +178,7 @@
       <section id="tela-televendas" class="tela">
         <div class="cabecalho-tela">
           <div>
-            <h1>Televendas</h1>
+            <h1>Entrega</h1>
             <p>Pedido por telefone ou WhatsApp com entrega: imprime a comanda do entregador e a nota do cliente.</p>
           </div>
           <div class="acoes">
@@ -147,6 +198,66 @@
               </div>
             </div>
             <div id="lista-pedidos" class="lista-pedidos"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== MEUS ORÇAMENTOS (o vendedor acha e corrige os dele) ===== -->
+      <section id="tela-meus" class="tela">
+        <p id="meus-falha" class="mensagem erro" role="status" hidden></p>
+        <div class="caixa-filtros meus-filtros"><input id="meus-busca" class="campo" type="search" placeholder="Código do orçamento ou cliente" aria-label="Procurar orçamento" autocomplete="off"></div>
+        <div id="meus-lista" class="caixa-fila"></div>
+      </section>
+
+      <!-- ===== CAIXA (recebe os orçamentos dos vendedores e do chatbot) ===== -->
+      <section id="tela-caixa" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Caixa</h1>
+            <p>Orçamentos dos vendedores e do chatbot, esperando o pagamento.</p>
+          </div>
+          <div class="acoes"><button id="botao-fechar-caixa" class="botao botao-secundario" type="button" hidden>Fechar o caixa</button><button id="botao-venda-direta" class="botao botao-secundario" type="button" title="Para quem passa direto no caixa, sem vendedor">Venda direta</button></div>
+        </div>
+        <p id="caixa-falha" class="mensagem erro" role="status" hidden></p>
+        <p id="caixa-ontem" class="mensagem alerta" role="status" hidden></p>
+        <div class="televendas">
+          <div class="pilha">
+            <div class="cartao venda-direta">
+              <label for="caixa-bipe">Venda direta</label>
+              <div class="busca">
+                <svg class="icone busca-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12"/></svg>
+                <input id="caixa-bipe" class="busca-campo" type="text" placeholder="Bipe ou pesquise o produto" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugestoes-caixa">
+                <ul id="sugestoes-caixa" class="sugestoes" role="listbox" hidden></ul>
+              </div>
+              <div id="direta-andamento" class="atendente" hidden></div>
+            </div>
+            <div class="caixa-filtros">
+              <input id="caixa-busca" class="campo" type="search" placeholder="Código, cliente ou vendedor" aria-label="Procurar orçamento" autocomplete="off">
+              <select id="caixa-dias" class="campo" aria-label="Período"><option value="hoje">Hoje</option><option value="todos">Todos os dias</option></select>
+            </div>
+            <div id="caixa-fila" class="caixa-fila"></div>
+          </div>
+          <aside class="cartao pedidos-do-dia" aria-label="Este caixa">
+            <div id="caixa-titulo" class="cartao-titulo">Caixa fechado</div>
+            <div id="caixa-recebidos" class="lista-pedidos"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== GALPÃO (separa os pedidos e leva para o caixa) ===== -->
+      <section id="tela-galpao" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Galpão</h1>
+            <p>Imprima o pedido, separe tudo e leve para o caixa.</p>
+          </div>
+        </div>
+        <p id="galpao-falha" class="mensagem erro" role="status" hidden></p>
+        <div class="televendas">
+          <div id="galpao-fila" class="caixa-fila"></div>
+          <aside class="cartao pedidos-do-dia" aria-label="Separados hoje">
+            <div class="cartao-titulo">Separados hoje</div>
+            <div id="galpao-prontos" class="lista-pedidos"></div>
           </aside>
         </div>
       </section>
@@ -191,7 +302,7 @@
         <div class="cabecalho-tela">
           <div>
             <h1>Histórico</h1>
-            <p>Orçamentos e pedidos de televendas feitos neste computador. Apagar: só o proprietário.</p>
+            <p>Orçamentos e entregas que você fez neste computador. A chefia vê os de todos. Apagar: só o proprietário.</p>
           </div>
           <div class="acoes">
             <button id="botao-apagar-selecionados" class="botao botao-perigo" type="button" disabled>Apagar selecionados</button>
@@ -201,11 +312,51 @@
         <div class="cartao">
           <div class="tabela-rolagem">
             <table class="tabela">
-              <thead><tr><th class="coluna-marcar"><input id="marcar-todos" type="checkbox" title="Marcar todos" aria-label="Marcar todos"></th><th>Nº</th><th>Tipo</th><th>Data</th><th>Cliente</th><th>Atendido por</th><th class="num">Itens</th><th>Desconto</th><th class="num">Total</th><th></th></tr></thead>
+              <thead><tr><th class="coluna-marcar"><input id="marcar-todos" type="checkbox" title="Marcar todos" aria-label="Marcar todos"></th><th>Código</th><th>Tipo</th><th>Data</th><th>Cliente</th><th>Atendido por</th><th class="num">Itens</th><th>Desconto</th><th class="num">Total</th><th>Caixa</th><th></th></tr></thead>
               <tbody id="tabela-orcamentos"></tbody>
             </table>
           </div>
         </div>
+      </section>
+
+      <!-- ===== ÁREA DO DONO: pedidos do dia e fechamentos de todos os computadores ===== -->
+      <section id="tela-relatorio" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Área do dono</h1>
+            <div class="segmentado parte-dono" role="group" aria-label="O que ver">
+              <button type="button" data-dono="pedidos" aria-pressed="true">Pedidos do dia</button>
+              <button type="button" data-dono="fechamentos" aria-pressed="false">Fechamentos do caixa</button>
+            </div>
+          </div>
+          <div id="dono-dia" class="acoes"><input id="dia-relatorio" class="campo" type="date" aria-label="Dia"><button id="botao-imprimir-dia" class="botao botao-principal" type="button">Imprimir</button></div>
+        </div>
+        <p id="relatorio-nota" class="mensagem alerta" role="status" hidden></p>
+        <div id="dono-fechamentos" class="cartao" hidden>
+          <div class="tabela-rolagem">
+            <table class="tabela">
+              <thead><tr><th>Fechado em</th><th>Quem fechou</th><th class="num">Vendas</th><th class="num">Total</th><th>Dinheiro</th><th></th></tr></thead>
+              <tbody id="lista-fechamentos"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="dono-pedidos" class="televendas">
+          <div class="cartao">
+            <div class="tabela-rolagem">
+              <table class="tabela tabela-dia">
+                <thead><tr><th>Pedido</th><th>Cliente e vendedor</th><th>Itens</th><th class="num">Total</th></tr></thead>
+                <tbody id="relatorio-pedidos"></tbody>
+              </table>
+            </div>
+          </div>
+          <aside class="cartao"><div id="relatorio-resumo" class="relatorio-caixa cartao-dentro"></div></aside>
+        </div>
+      </section>
+
+      <!-- ===== CHATBOT (o painel é desenhado pelo programa dentro de #chatbot-area) ===== -->
+      <section id="tela-chatbot" class="tela" aria-label="Chatbot">
+        <div id="chatbot-aviso"></div>
+        <div id="chatbot-area" hidden></div>
       </section>
 
       <!-- ===== CONFIGURAÇÕES ===== -->

@@ -52,6 +52,7 @@ class Preferencias {
       },
       // robô do WhatsApp: a chave não vai para a tela, só se existe
       robo: { endereco: (salvas.robo && salvas.robo.endereco) || "", chaveConfigurada: Boolean(salvas.robo) },
+      chatbotAqui: salvas.chatbotAqui === true,
     };
   }
 
@@ -104,6 +105,15 @@ class Preferencias {
     this.gravar(dados);
     return this.obter();
   }
+
+  // o chatbot roda neste computador? (só o proprietário muda; quem chama confere)
+  salvarChatbotAqui(ligado) {
+    const dados = this.ler();
+    dados.chatbotAqui = ligado;
+    this.gravar(dados);
+  }
+
+  chatbotAqui() { return this.ler().chatbotAqui === true; }
 
   robo() {
     const { robo } = this.ler();
