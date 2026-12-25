@@ -8,11 +8,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Orcamentos } = require("../orcamentos.js");
-const { LivroCaixa, relatorioDoDia } = require("../fechamento.js");
+const { diaLocal } = require("../chatbot/src/relatorios.js");
+const { LivroCaixa } = require("../fechamento.js");
 const { RoboWhatsapp } = require("../robo.js");
 const { Caixa } = require("../caixa.js");
 const { criarServidor } = require("../chatbot/src/servidor.js");
-const { cuponsDo, cupomDaSeparacao, cupomDoFechamento, cupomDoDia, cupomDaAbertura, notinhaDosItens } = require("../cupom.js");
+const { cuponsDo, cupomDaSeparacao, cupomDoFechamento, cupomDoDia, cupomDaAbertura } = require("../cupom.js");
 const { criarRobo } = require("../chatbot/src/robo.js");
 
 const CATALOGO = { produtos: [{ codigo: "0001", nome: "Coca-Cola 2L", categoria: "Refrigerante", ativo: true, embalagem: { tipo: "Fardo", quantidade: 9 }, precos: { unidade: 12, embalagem: 90, embalagem_comercio: 82, unidade_comercio: 9.11 } }] };
@@ -111,7 +112,6 @@ test("galpão: só o que foi mandado para lá; o papel não tem preço por item"
   const papel = JSON.stringify(cupomDaSeparacao(o, { nomeLoja: "Loja" }));
   assert.match(papel, /LEVAR AO CAIXA[\s\S]*2 x Fardo c\/ 9[\s\S]*Coca-Cola 2L[\s\S]*180,00/);
   assert.doesNotMatch(papel, /90,00/);
-  assert.match(JSON.stringify(notinhaDosItens(o, { nomeLoja: "Loja" })), /ITENS DO PEDIDO[\s\S]*2 x Fardo c\/ 9[\s\S]*Coca-Cola 2L/);
   c.orcamentos.anotarCaixa(o.uid, { situacao: "cancelado" });
   await assert.rejects(c.caixa.separar(o.uid, "pronto", BIA), /cancelado/);
 });
@@ -190,14 +190,14 @@ test("pedidos do dia: junta todos os computadores e o chatbot, mesmo depois de a
   const p = robo.banco.criarPedido({ conversaId: "c1", cliente: "Maria", telefone: "", subtotal: 9000, taxa: 500, entrega: { tipo: "retirada", pagamento: "pix" }, itens: [{ codigo: "0001", nome: "Coca-Cola 2L", modalidade: "EMBALAGEM_NORMAL", descricao: "Fardo c/ 9", quantidade: 1, preco_centavos: 9000, subtotal_centavos: 9000 }] });
   robo.banco.decidirPedido(p.id, "aprovado", "Dono", 500);
   a.orcamentos.apagar("todos");
-  const agora = Date.now();
-  const r = relatorioDoDia("2026-12-25", await dono.caixa.periodo(agora - 60000, agora + 60000));
+  const hoje = diaLocal(Date.now());
+  const r = await dono.caixa.relatorio(hoje);
   assert.deepEqual(r.pedidos.map((x) => [x.origem, x.situacao, x.computador]), [["Orçamento", "recebido", "BALCAO"], ["Orçamento", "cancelado", "BALCAO"], ["Orçamento", "esperando", "CAIXA"], ["WhatsApp", "esperando", ""]]);
   assert.deepEqual([r.falha, r.resumo.total_centavos, r.cancelado.pedidos, r.esperando.total_centavos], ["", 18000, 1, 18000 + 9500]);
-  assert.match(JSON.stringify(cupomDoDia(r, { nomeLoja: "Loja" })), /PEDIDOS DO DIA 25\/12\/2026[\s\S]*Orçamento [A-Z0-9]{5} José[\s\S]*CANCELADO/);
-  assert.equal((await dono.caixa.periodo(agora + 60000, agora + 120000)).linhas.length, 0);
+  assert.match(JSON.stringify(cupomDoDia(r, { nomeLoja: "Loja" })), /RELATÓRIO DO DIA \d\d\/\d\d\/\d{4}[\s\S]*Orçamento [A-Z0-9]{5} José[\s\S]*CANCELADO/);
+  assert.equal((await dono.caixa.relatorio("2020-01-01")).pedidos.length, 0);
   ligacao.atual = { ...certa, endereco: "http://127.0.0.1:9" };
-  assert.match((await a.caixa.periodo(agora - 60000, agora + 60000)).falha, /Não consegui falar/);
+  assert.match((await a.caixa.relatorio(hoje)).falha, /Não consegui falar/);
 });
 
 test("trocar usuário do caixa: motivo, tempo de intervalo e quem recebeu em cada período", () => {
@@ -254,22 +254,22 @@ test("corrigir: o desconto do patrão continua, mas não passa da porcentagem li
   assert.deepEqual([orcamento.desconto.centavos, orcamento.desconto.autorizado_por], [1800, "Dono (cód. 001)"]);
 });
 
-test("galpão imprimiu e o vendedor corrigiu: mostra o que tirar e pôr, e só segue com o papel novo", async () => {
+test("galpão imprimiu e o vendedor corrigiu: mostra o que tirar e pôr, e só segue depois de conferir", async () => {
   const c = computador("BALCAO", { usa: false });
   const o = c.vender({ galpao: true });
   const linha = () => c.caixa.buscar(o.uid);
   const corrigir = (versao, itens, galpao = false) => c.caixa.corrigir(o.uid, { versao, galpao, itens }, CATALOGO, null, ANA);
   await corrigir(1, [{ ...ITENS[0], quantidade: 3 }], true);                                   // ninguém imprimiu: só troca
   assert.equal((await linha()).correcao, null);
-  await assert.rejects(c.caixa.separar(o.uid, "separando", BIA, { versao: 1, imprimiu: true }), /corrigido agora/);
-  await c.caixa.separar(o.uid, "separando", BIA, { versao: 2, imprimiu: true });
+  await assert.rejects(c.caixa.separar(o.uid, "separando", BIA, { versao: 1, conferiu: true }), /corrigido agora/);
+  await c.caixa.separar(o.uid, "separando", BIA, { versao: 2, conferiu: true });
   const { orcamento, noGalpao } = await corrigir(2, [{ ...ITENS[0], quantidade: 1 }, { codigo: "0001", modalidade: "UNIDADE_NORMAL", quantidade: 4 }]);
   assert.deepEqual([noGalpao, orcamento.galpao], [true, true]);                                  // mandou para o caixa, mas o galpão precisa saber
   const { correcao } = await linha();
   assert.deepEqual([correcao.de, correcao.para, correcao.tirar.map((i) => [i.quantidade, i.modalidade]), correcao.colocar.map((i) => [i.quantidade, i.modalidade])], [2, 3, [[2, "EMBALAGEM_NORMAL"]], [[4, "UNIDADE_NORMAL"]]]);
-  await assert.rejects(c.caixa.separar(o.uid, "pronto", BIA), /Imprima a correção/);
+  await assert.rejects(c.caixa.separar(o.uid, "pronto", BIA), /Confira o que mudou/);
   assert.match(JSON.stringify(cupomDaSeparacao(orcamento, { nomeLoja: "Loja", correcao })), /PEDIDO CORRIGIDO[\s\S]*TIRAR: 2 x Fardo[\s\S]*PÔR: 4 x Unidade[\s\S]*COMO FICA/);
-  await c.caixa.separar(o.uid, "separando", BIA, { versao: 3, imprimiu: true });
+  await c.caixa.separar(o.uid, "separando", BIA, { versao: 3, conferiu: true });
   await c.caixa.separar(o.uid, "pronto", BIA);
   assert.equal((await linha()).correcao, null);
   await assert.rejects(c.caixa.separar(o.uid, "devolvido", BIA), /não foi cancelado/);
@@ -288,7 +288,7 @@ test("corrigir em outro computador: vale para todos, e quem chegou tarde não pa
   const [balcao, outro] = [computador("BALCAO", ligacao), computador("OUTRO", ligacao)];
   const o = balcao.vender({ galpao: true });
   await balcao.caixa.sincronizar();
-  await outro.caixa.separar(o.uid, "separando", BIA, { versao: 1, imprimiu: true });
+  await outro.caixa.separar(o.uid, "separando", BIA, { versao: 1, conferiu: true });
   const pedido = (versao, quantidade) => ({ versao, itens: [{ ...ITENS[0], quantidade }] });
   await outro.caixa.corrigir(o.uid, pedido(1, 5), CATALOGO, null, ANA);
   const linha = await balcao.caixa.buscar(o.uid);

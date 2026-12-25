@@ -74,12 +74,14 @@ function substituir(elemento, ...filhos) {
 }
 
 const DESENHOS = {
+  barras: '<path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12"/>',
   busca: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
   mais: '<path d="M12 5v14M5 12h14"/>',
   menos: '<path d="M5 12h14"/>',
   lixeira: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   documento: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
   certo: '<path d="M5 12l5 5L20 7"/>',
   caixa: '<path d="M4 11h16v9H4zM7 11V4h10v7M9.5 7.5h5"/><path d="M8 15h.01M12 15h.01M16 15h.01"/>',
   galpao: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-9h10v9M7 16h10"/>',
@@ -257,13 +259,13 @@ function pedirCredenciais({ titulo, descricao, botao = "Confirmar", confirmar })
   });
 }
 
-function confirmarAcao({ titulo, descricao, botao = "Confirmar", perigo = false }) {
+function confirmarAcao({ titulo, descricao, botao = "Confirmar", voltar = "Cancelar", perigo = false }) {
   return new Promise((resolver) => {
     let ok = false;
     abrirModal({
       titulo, descricao, corpo: null,
       acoes: [
-        { texto: "Cancelar" },
+        { texto: voltar },
         { texto: botao, principal: true, classe: perigo ? "botao-perigo" : "botao-principal", aoClicar: (modal) => { ok = true; modal.fechar(); } },
       ],
       aoFechar: () => resolver(ok),
@@ -310,6 +312,9 @@ async function atualizarSessao() {
 }
 
 // para botões: se a ação falhar, mostra o motivo
+// o telefone não imprime: no lugar dos botões de imprimir ele abre a nota em PDF
+const NO_TELEFONE = Boolean(window.loja.telefone);
+
 const comAviso = (funcao) => () => funcao().catch((erro) => aviso(erroDoPrograma(erro), true));
 
 // ---------- quem atende ----------

@@ -1,15 +1,18 @@
 // A conversa com cada cliente, do "oi" até o pedido aprovado.
 //
-//   livre → (duvida, quantidade, embalagem) → mais → entrega → endereco → nome → pagamento → confirmar → aguardando → livre
-//                                                                                      ↘ revisao (a loja confere antes)
+//   livre → (duvida, quantidade, embalagem) → mais → entrega → endereco → nome → pagamento → aguardando → livre
+//                                              ("está certo?")                             ↘ confirmar, revisao (a loja confere antes)
 //
 // proximo() olha o que ainda falta saber e faz UMA pergunta por vez. O que o cliente já disse
 // (ou já está no cadastro dele) não é perguntado de novo.
 //
 // Regras que valem sempre:
-//  - O robô nunca fecha pedido sozinho: o cliente vê o resumo completo e responde SIM; depois a loja aprova.
+//  - O robô nunca fecha pedido sozinho: o cliente vê a lista e diz se está certa; depois a loja aprova.
+//  - A lista é perguntada UMA vez. Se ele disser que falta ou sobra algo, o robô altera e segue, sem perguntar de novo.
 //  - Mensagens seguidas do mesmo cliente são juntadas antes de responder.
 //  - O "sim" do cliente só vale para o orçamento que ele viu: se um preço mudou, vai um novo.
+//  - Prioridade para a loja. Verde: normal. Amarela: recebeu a lista e só responde por áudio. Vermelha: o robô e o
+//    cliente não se entendem (pode não saber ler), e uma pessoa é chamada. O cliente não fica sabendo disso.
 //  - Alguém da loja escreveu para o cliente (painel ou celular)? O robô fica quieto naquela conversa.
 "use strict";
 
@@ -22,10 +25,12 @@ const O = require("./orcamento.js");
 
 const LIMITE_POR_HORA = 30;           // evita conversa sem fim com outro robô
 const HORA = 3600000;
-const ESTADO_VAZIO = () => ({ etapa: "livre", itens: [], duvidas: [], naoAchei: [], visto: null, completo: false, nome: "", entrega: {}, tentativas: 0 });
+const ESTADO_VAZIO = () => ({ etapa: "livre", itens: [], duvidas: [], naoAchei: [], faltou: [], visto: null, completo: false, aceito: false, comValores: false, nome: "", entrega: {}, tentativas: 0 });
 const NOME = /^\p{L}[\p{L}'. -]{1,59}$/u;
 const DADOS = ["entrega", "telefone", "endereco", "nome", "pagamento"];
-const MAIS = "É só isso?\n\n*1* - Só isso\n*2* - Quero mais coisas";
+const NUMERO_FALADO = { um: "1", uma: "1", dois: "2", duas: "2", tres: "3", quatro: "4", cinco: "5" };
+const LISTA_CERTA = "Está certo?\n\n*1* - Sim, é só isso\n*2* - Não, falta ou está errado";
+const RESPONDEU = ["mais", "confirmar"];      // etapas em que o cliente está olhando a lista
 
 // por que não vendeu: o vendedor escolhe ao concluir a conversa
 const MOTIVOS = ["Achou caro", "Produto em falta", "Comprou em outro lugar", "Desistiu", "Parou de responder", "Outro motivo"];
@@ -92,7 +97,7 @@ class Atendimento {
       this.avisar(id);
       if (!transcrito) {
         this.banco.mudarConversa(id, { atencao: "Áudio que o robô não entendeu" });
-        if (this.roboPode(id) && !atrasada) await this.naFila(id, () => this.dizer(id, "Não consegui entender o áudio 😕 Pode mandar de novo ou escrever a lista?"));
+        if (this.roboPode(id) && !atrasada) await this.naFila(id, () => this.naoEntendi(id, this.estadoDe(this.banco.conversa(id)), "Não consegui entender o áudio 😕 Pode mandar de novo ou escrever a lista?"));
         return;
       }
       if (!atrasada) this.banco.sql("UPDATE mensagens SET pendente = 1 WHERE id = ?").run(mensagem);
@@ -157,24 +162,52 @@ class Atendimento {
     if (!pendentes.length) return;
     this.banco.resolver(pendentes.map((m) => m.id));
     if (!this.roboPode(id)) {
-      this.banco.mudarConversa(id, { atencao: this.banco.conversa(id).atencao || "Mensagem nova" });
+      const c = this.banco.conversa(id);
+      this.banco.mudarConversa(id, { atencao: c.atencao || "Mensagem nova" });
       this.avisar(id);
       return;
     }
+    this.medirPrioridade(id, pendentes);
     await this.conduzir(id, pendentes.map((m) => m.texto).join("\n"));
+  }
+
+  // ---------- prioridade: o robô e o cliente estão se entendendo? ----------
+
+  // o robô já escreveu para ele e a resposta veio falada, de quem nunca escreveu: talvez não consiga ler
+  medirPrioridade(id, pendentes) {
+    const { prioridade, estado } = this.banco.conversa(id);
+    const respondeu = (estado.etapa || "livre") !== "livre";
+    if (prioridade === "verde" && respondeu && pendentes.every((m) => m.tipo === "audio") && this.banco.soAudio(id)) this.banco.mudarConversa(id, { prioridade: "amarela", atencao: "Só responde por áudio" });
+    else if (prioridade === "amarela" && pendentes.some((m) => m.tipo === "texto")) this.banco.mudarConversa(id, { prioridade: "verde", atencao: null });
+  }
+
+  // Uma chance de repetir. Na segunda seguida sem entender, para de insistir e chama uma pessoa com prioridade alta.
+  naoEntendi(id, estado, texto) {
+    estado.tentativas += 1;
+    if (estado.tentativas >= 2) {
+      this.banco.mudarConversa(id, { prioridade: "vermelha" });
+      return this.chamarPessoa(id, estado, `Incapacidade de entendimento: ${this.banco.soAudio(id) ? "provavelmente não sabe ler" : "o robô e o cliente não se entendem"}`, "Já chamei uma pessoa da loja para te atender. 🙂");
+    }
+    this.guardar(id, estado);
+    return this.dizer(id, texto);
   }
 
   // ---------- decide o que fazer ----------
 
-  async conduzir(id, texto) {
+  async conduzir(id, dito) {
     const conversa = this.banco.conversa(id);
     const estado = this.estadoDe(conversa);
+    const vendoLista = RESPONDEU.includes(estado.etapa);
+    let texto = dito;
+    // "um", "opção dois" (falado) no lugar do número; "não, falta mais 2 fardos de Skol" → "2 fardos de Skol"
+    if (!["livre", "quantidade"].includes(estado.etapa)) texto = NUMERO_FALADO[simples(texto).replace(/^(?:o |a |e )?(?:numero |opcao )?/, "")] || texto;
+    if (vendoLista) texto = texto.replace(/^\s*(?:n[ãa]o|n)\b[\s,.!]*(?=(?:ainda|falta|mais|também|tambem|coloca|bota|quero mais|adiciona|tira|troca|\d))/i, "").replace(/^\s*(?:ainda\s+)?falt(?:a|ou|am|aram)\s+(?:mais\s+)?(?=\S)/i, "");
     const cmd = comando(texto);
     const adianta = adiantou(texto);
 
     if (cmd === "atendente") return this.chamarPessoa(id, estado, "Pediu para falar com alguém", "Certo! Já chamei alguém da loja, é só aguardar um pouquinho. 🙂");
     // "não quero mais nada" respondendo "é só isso?" quer dizer que acabou, não que desistiu
-    const acabou = ["mais", "quantidade", "embalagem"].includes(estado.etapa) && (estado.etapa === "mais" || /^nao quero mais( nada)?$/.test(simples(texto))) && (adianta.soIsso || /^(1|nao|n|nn|pronto|nao quero mais( nada)?|(pode )?fech(a|ar|ado|ou)|isso|isso mesmo|e isso|e isso ai)$/.test(simples(texto)));
+    const acabou = ["mais", "quantidade", "embalagem"].includes(estado.etapa) && (estado.etapa === "mais" || /^nao quero mais( nada)?$/.test(simples(texto))) && (adianta.soIsso || /^(1|pronto|nao quero mais( nada)?|(pode )?fech(a|ar|ado|ou)|isso|isso mesmo|e isso|e isso ai)$/.test(simples(texto)));
     if (cmd === "cancelar" && !acabou && estado.etapa !== "aguardando") {
       if (estado.itens.length) this.vendas.registrar({ conversaId: id, vendedor: conversa.responsavel, vendeu: false, motivo: "Desistiu" });
       this.guardar(id, ESTADO_VAZIO(), { atencao: null });
@@ -187,10 +220,14 @@ class Atendimento {
     if (estado.etapa === "quantidade" && (await this.resolverQuantidade(id, estado, texto))) return;
     if (estado.etapa === "embalagem" && (await this.resolverEmbalagem(id, estado, texto))) return;
     if (estado.etapa === "mais") {
-      if (acabou && (!adianta.soIsso || !/\d/.test(adianta.resto))) { this.adiantar(estado, adianta); estado.completo = true; return this.proximo(id, estado); }
-      if (/^(2|quero|quero mais( coisas?)?|mais|tem mais|ainda (nao|tem)|falta( mais)?)$/.test(simples(texto))) return this.dizer(id, "Pode mandar! O que mais você quer?");
-      // "sim" para "é só isso?" pode ser as duas coisas: melhor perguntar do que fechar errado
-      if (["confirmar", "agradecer"].includes(cmd)) return this.dizer(id, "Só para eu não errar: responda *1* se é só isso, ou *2* se quer mais coisas.");
+      if (cmd === "confirmar" || (acabou && (!adianta.soIsso || !/\d/.test(adianta.resto)))) {
+        if (O.precoMudou(estado.visto, O.calcular(estado.itens, this.catalogo))) return this.proximo(id, estado, "Os valores foram atualizados desde a última lista. Dê uma olhada:");
+        this.adiantar(estado, adianta);
+        estado.completo = estado.aceito = true;
+        return this.proximo(id, estado);
+      }
+      if (cmd === "negar" || /^(2|quero|quero mais( coisas?)?|mais|tem mais|ainda (nao|tem)|falta( mais)?( coisas?)?)$/.test(simples(texto))) return this.dizer(id, "Pode mandar! O que falta ou o que está errado?");
+      if (cmd === "agradecer") return this.naoEntendi(id, estado, "Só para eu não errar: responda *1* se a lista está certa, ou *2* se falta alguma coisa.");
     }
     if (DADOS.includes(estado.etapa) && !this.pareceItem(texto)) {
       if (/\?/.test(texto) && (await this.tirarDuvidaNoMeio(id, estado, texto))) return;
@@ -212,6 +249,7 @@ class Atendimento {
     if (lido.itens.length) {
       this.aplicar(estado, lido, conversa.comercio);
       this.adiantar(estado, adianta);
+      if (vendoLista) estado.completo = estado.aceito = true;      // ele já viu a lista e disse o que mudar: não pergunta de novo
       return this.proximo(id, estado);
     }
     if (estado.itens.length && (adianta.tipo || adianta.pagamento)) { this.adiantar(estado, adianta); return this.proximo(id, estado); }
@@ -230,6 +268,7 @@ class Atendimento {
     if (pagamento) { estado.entrega.pagamento = pagamento; delete estado.entrega.troco_para_centavos; }
   }
 
+  // item novo: nem a loja nem o cliente viram o valor desta lista ainda
   aplicar(estado, lido, comercio) {
     for (const item of lido.itens) {
       if (item.acao === "remover" || item.acao === "definir") {
@@ -246,6 +285,8 @@ class Atendimento {
       else this.somar(estado, item.opcoes[0], item, comercio);
     }
     estado.naoAchei = lido.naoAchei;
+    estado.faltou = [...new Set([...estado.faltou, ...lido.naoAchei])];
+    estado.comValores = false;
     estado.tentativas = 0;
   }
 
@@ -277,9 +318,10 @@ class Atendimento {
   async proximo(id, estado, aviso = "") {
     const conversa = this.banco.conversa(id);
     const opcoes = this.opcoes();
+    estado.tentativas = 0;
     const perguntar = (etapa, ...partes) => {
-      const texto = [aviso, ...partes].filter(Boolean).join("\n\n");
-      if (["mais", "embalagem", "quantidade"].includes(etapa)) estado.naoAchei = [];
+      const texto = [aviso, etapa !== "duvida" && etapa !== "mais" ? naoAchei : "", ...partes].filter(Boolean).join("\n\n");
+      if (etapa !== "duvida") estado.naoAchei = [];
       estado.etapa = etapa;
       this.guardar(id, estado);
       return this.dizer(id, texto);
@@ -299,7 +341,7 @@ class Atendimento {
     const semQuantidade = estado.itens.find((i) => i.semQuantidade);
     if (semQuantidade) {
       const jeito = this.jeitos(this.catalogo.produto(semQuantidade.codigo), conversa.comercio).map((p) => p.nome.replace(/ comércio/i, ""));
-      return perguntar("quantidade", naoAchei, `Quantos *${semQuantidade.nome}* você quer?${jeito.length > 1 ? `\n\nVendemos por ${jeito.join(" ou ").toLowerCase()}. Responda, por exemplo, *2 fardos* ou *3 unidades*.` : ""}`);
+      return perguntar("quantidade", `Quantos *${semQuantidade.nome}* você quer?${jeito.length > 1 ? `\n\nVendemos por ${jeito.join(" ou ").toLowerCase()}. Responda, por exemplo, *2 fardos* ou *3 unidades*.` : ""}`);
     }
     const semTipo = estado.itens.filter((i) => i.semTipo);
     if (semTipo.length) {
@@ -307,12 +349,14 @@ class Atendimento {
         const precos = this.jeitos(this.catalogo.produto(i.codigo), conversa.comercio);
         return `• ${i.quantidade} × ${i.nome}\n   ${precos.map((p) => (opcoes.envioOrcamento === "manual" ? p.nome : `${p.nome}: ${O.reais(p.valor_centavos)}`)).join(" | ")}`;
       }).join("\n");
-      return perguntar("embalagem", naoAchei, semTipo.length === 1 ? `É *fardo* ou *unidade*?\n\n${lista}\n\n*1* - Fardo\n*2* - Unidade`
+      return perguntar("embalagem", semTipo.length === 1 ? `É *fardo* ou *unidade*?\n\n${lista}\n\n*1* - Fardo\n*2* - Unidade`
         : `Estes são por *fardo* ou por *unidade*?\n\n${lista}\n\n*1* - Todos por fardo\n*2* - Todos por unidade\n\nSe for misturado, escreva um por linha: "fardo de ${semTipo[0].nome}".`);
     }
     if (!estado.completo) {
       const conta = O.calcular(estado.itens, this.catalogo);
-      return perguntar("mais", O.textoAnotado(conta, { naoAchei: estado.naoAchei, valores: opcoes.envioOrcamento !== "manual" }), MAIS);
+      const valores = opcoes.envioOrcamento !== "manual";
+      await perguntar("mais", O.textoAnotado(conta, { naoAchei: estado.naoAchei, valores }), LISTA_CERTA);
+      return this.guardar(id, { ...estado, visto: valores ? O.assinatura(conta) : null });
     }
 
     const cadastro = this.clientes.de(conversa);
@@ -327,14 +371,15 @@ class Atendimento {
     // nome: o do cadastro, ou o do perfil do WhatsApp quando parece um nome. Aparece no resumo e dá para corrigir.
     if (!estado.nome) estado.nome = cadastro ? cadastro.nome : this.nomeDoPerfil(conversa);
     if (!estado.nome) return perguntar("nome", "Qual é o seu *nome*? É para colocar no pedido e já deixar seu cadastro pronto para a próxima.");
-    if (this.loja.pedirEntrega && !entrega.pagamento) return perguntar("pagamento", "Como vai ser o pagamento?\n\n*1* - Pix\n*2* - Dinheiro (se precisar de troco, diga: \"dinheiro, troco para 100\")\n*3* - Cartão");
+    if (this.loja.pedirEntrega && !entrega.pagamento && !estado.semPagamento) return perguntar("pagamento", "Como vai ser o pagamento?\n\n*1* - Pix\n*2* - Dinheiro (se precisar de troco, diga: \"dinheiro, troco para 100\")\n*3* - Cartão");
 
-    if (opcoes.envioOrcamento === "manual") {
+    if (opcoes.envioOrcamento === "manual" && !estado.comValores) {
       estado.etapa = "revisao";
       this.guardar(id, estado, { atencao: "Orçamento pronto para conferir" });
       return this.dizer(id, "Anotei tudo! 📝 A loja está conferindo os valores e já te manda o resumo para você confirmar.");
     }
-    return this.mandarOrcamento(id, estado, aviso);
+    if (O.precoMudou(estado.visto, O.calcular(estado.itens, this.catalogo))) return this.mandarOrcamento(id, estado, "Os valores foram atualizados desde a última lista. Dê uma olhada:");
+    return estado.aceito ? this.fecharPedido(id, estado) : this.mandarOrcamento(id, estado, aviso);
   }
 
   descreverOpcao(codigo, duvida, id) {
@@ -354,7 +399,7 @@ class Atendimento {
     if (!conta.linhas.length) throw new Error("O pedido está sem itens com preço.");
     for (const i of estado.itens) { delete i.semQuantidade; delete i.semTipo; }
     const texto = O.textoOrcamento(conta, { naoAchei: estado.naoAchei, aviso, entrega: estado.entrega, nome: estado.nome, telefone: this.banco.conversa(id).telefone, taxa: this.opcoes().taxaEntregaCentavos });
-    Object.assign(estado, { etapa: "confirmar", visto: O.assinatura(conta), naoAchei: [] });
+    Object.assign(estado, { etapa: "confirmar", visto: O.assinatura(conta), naoAchei: [], aceito: false, comValores: true });
     // primeiro envia: se o WhatsApp falhar, o pedido continua como estava e dá para tentar de novo
     await this.dizer(id, texto);
     this.guardar(id, estado, { atencao: null });
@@ -393,16 +438,17 @@ class Atendimento {
     if (conta.sairam.length || O.assinatura(conta) !== estado.visto) {
       return this.mandarOrcamento(id, estado, "Os valores foram atualizados desde a última lista. Dê uma olhada:");
     }
-    // a loja mandou o orçamento antes de o robô saber tudo: pergunta o que falta e mostra o resumo de novo
-    const conversa = this.banco.conversa(id);
-    const falta = !estado.nome && !this.clientes.de(conversa);
+    estado.completo = estado.aceito = true;
+    // a loja mandou o orçamento antes de o robô saber tudo: pergunta só o que falta e fecha
+    if (this.faltaDado(this.banco.conversa(id), estado)) return this.proximo(id, estado);
+    return this.fecharPedido(id, estado, { jaViu: true });
+  }
+
+  faltaDado(conversa, estado) {
+    const semNome = !estado.nome && !this.clientes.de(conversa);
     const semTelefone = this.loja.pedirEntrega && !conversa.telefone && conversa.canal !== "teste";
     const { tipo, endereco, pagamento } = estado.entrega;
-    if (falta || semTelefone || (this.loja.pedirEntrega && (!tipo || !pagamento || (tipo === "entrega" && !endereco)))) {
-      estado.completo = true;
-      return this.proximo(id, estado);
-    }
-    return this.fecharPedido(id, estado);
+    return semNome || semTelefone || (this.loja.pedirEntrega && (!tipo || (!pagamento && !estado.semPagamento) || (tipo === "entrega" && !endereco)));
   }
 
   async resolverQuantidade(id, estado, texto) {
@@ -429,7 +475,7 @@ class Atendimento {
     if (dito && dito.embalagem) {
       // "2 fardos": com um item só, vale também a quantidade; com vários, não dá para saber de qual é
       if (faltam.length === 1) { faltam[0].quantidade = dito.quantidade; this.embalar(faltam[0], dito.embalagem, comercio); await this.proximo(id, estado); }
-      else await this.proximo(id, estado, "Não sei de qual item você está falando.");
+      else await this.naoEntendi(id, estado, `Não sei de qual item você está falando. Escreva um por linha: "fardo de ${faltam[0].nome}".`);
       return true;
     }
     const todos = /^1$/.test(t) ? "EMBALAGEM" : /^2$/.test(t) ? "UNIDADE"
@@ -471,12 +517,14 @@ class Atendimento {
   async mudarDados(id, estado, texto, adianta) {
     const t = simples(texto);
     if (this.pareceItem(texto) || /\?/.test(texto)) return false;
+    const mudou = () => { estado.completo = estado.aceito = true; };      // ele viu o resumo e disse o que mudar: vale sem perguntar de novo
     if (adianta.endereco && !adianta.resto) this.adiantar(estado, adianta);
     else if (/\bendereco\b/.test(t)) { estado.entrega = { ...estado.entrega, tipo: "entrega", endereco: "" }; estado.outroEndereco = true; }
-    else if (/\b(pagamento|troco|dinheiro)\b/.test(t) && !adianta.pagamento) { delete estado.entrega.pagamento; delete estado.entrega.troco_para_centavos; if (/troco|dinheiro/.test(t)) { estado.etapa = "pagamento"; await this.dadosDoPedido(id, estado, texto); return true; } }
-    else if (/\bnome\b/.test(t)) { this.guardar(id, { ...estado, etapa: "nome" }); await this.dizer(id, "Qual é o nome certo?"); return true; }
+    else if (/\b(pagamento|troco|dinheiro)\b/.test(t) && !adianta.pagamento) { delete estado.entrega.pagamento; delete estado.entrega.troco_para_centavos; delete estado.semPagamento; if (/troco|dinheiro/.test(t)) { mudou(); estado.etapa = "pagamento"; await this.dadosDoPedido(id, estado, texto); return true; } }
+    else if (/\bnome\b/.test(t)) { mudou(); this.guardar(id, { ...estado, etapa: "nome" }); await this.dizer(id, "Qual é o nome certo?"); return true; }
     else if ((adianta.tipo || adianta.pagamento) && !adianta.resto.replace(/\b(muda|mudar|troca|trocar|na verdade|prefiro|agora|melhor|o|a|para|pra|por)\b/gi, "").trim()) this.adiantar(estado, adianta);
     else return false;
+    mudou();
     await this.proximo(id, estado);
     return true;
   }
@@ -493,14 +541,14 @@ class Atendimento {
     const { entrega } = estado;
     if (estado.etapa === "entrega") {
       const tipo = /^2\b|retir|buscar|pegar|busco|pego/.test(t) ? "retirada" : /^1\b|entreg|delivery/.test(t) ? "entrega" : null;
-      if (!tipo) return this.dizer(id, "Responda *1* para entrega ou *2* para retirar na loja.");
+      if (!tipo) return this.naoEntendi(id, estado, "Responda *1* para entrega ou *2* para retirar na loja.");
       this.adiantar(estado, { ...adiantou(texto), tipo });
       if (tipo === "retirada") delete estado.entrega.endereco;
       return this.proximo(id, estado);
     }
     if (estado.etapa === "telefone") {
       const numero = texto.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
-      if (!/^[1-9]\d{9,10}$/.test(numero)) return this.dizer(id, "Mande o telefone com DDD, por favor. Por exemplo: 61 99999-0000.");
+      if (!/^[1-9]\d{9,10}$/.test(numero)) return this.naoEntendi(id, estado, "Mande o telefone com DDD, por favor. Por exemplo: 61 99999-0000.");
       const conversa = this.banco.conversa(id);
       this.banco.abrirConversa({ id, canal: conversa.canal, telefone: `55${numero}` });
       return this.proximo(id, estado);
@@ -515,8 +563,7 @@ class Atendimento {
       const curto = t.length < 8;
       if (curto || (!/\d/.test(t) && !/\b(sem numero|s n|sn)\b/.test(t) && !estado.enderecoSemNumero)) {
         if (!curto) estado.enderecoSemNumero = true;
-        this.guardar(id, estado);
-        return this.dizer(id, "Preciso do endereço completo: rua ou quadra, *número*, bairro e um ponto de referência. Se não tiver número, mande de novo escrevendo *sem número*.");
+        return this.naoEntendi(id, estado, "Preciso do endereço completo: rua ou quadra, *número*, bairro e um ponto de referência. Se não tiver número, mande de novo escrevendo *sem número*.");
       }
       const lido = adiantou(texto);
       if (lido.pagamento) this.adiantar(estado, { pagamento: lido.pagamento });
@@ -525,19 +572,20 @@ class Atendimento {
     }
     if (estado.etapa === "nome") {
       const nome = texto.replace(/\s+/g, " ").trim().replace(/^(?:oi[, ]+)?(?:o |a )?(?:meu nome (?:é|e)|me chamo|eu sou|sou|aqui (?:é|e)|(?:é|e) no nome d[aeo]|no nome d[aeo]|(?:pode )?(?:colocar|coloca|bota)(?: no nome d[aeo])?)\s+(?:[oa] )?/i, "").replace(/[.!,]+$/, "");
-      if (comando(texto) || !NOME.test(nome)) return this.dizer(id, "Me diga só o seu nome, por favor. Por exemplo: *Maria Souza*.");
+      if (comando(texto) || !NOME.test(nome)) return this.naoEntendi(id, estado, "Me diga só o seu nome, por favor. Por exemplo: *Maria Souza*.");
       estado.nome = nome;
       return this.proximo(id, estado);
     }
     const pagamento = /^1\b|pix/.test(t) ? "pix" : /^2\b|dinheiro|especie|troco/.test(t) ? "dinheiro" : /^3\b|cart|credito|debito/.test(t) ? "cartao" : null;
-    if (!pagamento) return this.dizer(id, "Responda *1* para Pix, *2* para dinheiro ou *3* para cartão.");
+    // não deu para saber: não insiste. O pedido vai sem a forma de pagamento e quem atender pergunta.
+    if (!pagamento) { estado.semPagamento = true; return this.proximo(id, estado); }
     entrega.pagamento = pagamento;
     const troco = pagamento === "dinheiro" && LeitorLista.normalizarTexto(texto).match(/troco\D*(\d{1,6})(?:[.,](\d{2}))?/);
     if (troco) entrega.troco_para_centavos = Number(troco[1]) * 100 + Number(troco[2] || 0);
     return this.proximo(id, estado);
   }
 
-  async fecharPedido(id, estado) {
+  async fecharPedido(id, estado, { jaViu = false } = {}) {
     const conta = O.calcular(estado.itens, this.catalogo);
     const conversa = this.banco.conversa(id);
     const opcoes = this.opcoes();
@@ -547,7 +595,9 @@ class Atendimento {
       conversaId: id, cliente: cliente.nome || conversa.nome || conversa.telefone || "Cliente do WhatsApp", telefone: conversa.telefone,
       itens: conta.linhas, subtotal: conta.total, taxa: estado.entrega.tipo === "entrega" ? opcoes.taxaEntregaCentavos : null, entrega: estado.entrega.endereco ? { ...estado.entrega, partes: separarEndereco(estado.entrega.endereco) } : estado.entrega,
     });
-    this.guardar(id, { ...ESTADO_VAZIO(), etapa: "aguardando", pedidoId: pedido.id }, { atencao: "Pedido para aprovar" });
+    const conferir = [estado.entrega.pagamento || !this.loja.pedirEntrega ? "" : "Pergunte a forma de pagamento", estado.faltou.length ? `Não achei: ${estado.faltou.join(", ")}` : ""].filter(Boolean).join(". ");
+    this.guardar(id, { ...ESTADO_VAZIO(), etapa: "aguardando", pedidoId: pedido.id }, { atencao: `Pedido para aprovar${conferir ? `. ${conferir}` : ""}` });
+    if (!jaViu) return this.dizer(id, O.textoRecebido(conta, { numero: pedido.id, entrega: estado.entrega, taxa: opcoes.taxaEntregaCentavos }));
     return this.dizer(id, `Recebemos seu pedido *nº ${pedido.id}*! 🙌 Ele ainda *não está confirmado*: a loja vai conferir e já te responde por aqui.`);
   }
 
@@ -575,14 +625,12 @@ class Atendimento {
       return this.dizer(id, partes.join("\n\n"));
     }
     if (lido.intencao === "pedido" && lido.naoAchei.length) {
-      return this.dizer(id, `Não achei no catálogo: ${lido.naoAchei.join(", ")}. Pode escrever de outro jeito? Se preferir, escreva *atendente*.`);
+      return this.naoEntendi(id, estado, `Não achei no catálogo: ${lido.naoAchei.join(", ")}. Pode escrever de outro jeito? Se preferir, escreva *atendente*.`);
     }
-    if (estado.tentativas >= 1 || lido.intencao === "pergunta") {
+    if (lido.intencao === "pergunta") {
       return this.chamarPessoa(id, estado, "O robô não soube responder", "Essa eu vou deixar para alguém da loja te responder, tá? Já avisei. 🙂");
     }
-    estado.tentativas += 1;
-    this.guardar(id, estado);
-    return this.dizer(id, "Não entendi direito 😕 Pode mandar um item por linha? Por exemplo:\n\n2 fardos coca 2l\n3 caixas heineken 269\n\nOu escreva *atendente* para falar com uma pessoa.");
+    return this.naoEntendi(id, estado, "Não entendi direito 😕 Pode mandar um item por linha? Por exemplo:\n\n2 fardos coca 2l\n3 caixas heineken 269\n\nOu escreva *atendente* para falar com uma pessoa.");
   }
 
   async chamarPessoa(id, estado, motivo, texto) {
@@ -634,7 +682,7 @@ class Atendimento {
     const conversa = this.exigirConversa(id);
     if (this.estadoDe(conversa).etapa === "aguardando") throw new Error("Aprove ou recuse o pedido antes de concluir.");
     this.vendas.informar(id, resultado, conversa.responsavel || quem);
-    this.banco.mudarConversa(id, { modo: conversa.modo === "ignorar" ? "ignorar" : "robo", pausado_ate: null, atencao: null, nao_lidas: 0, responsavel: null, estado: ESTADO_VAZIO() });
+    this.banco.mudarConversa(id, { modo: conversa.modo === "ignorar" ? "ignorar" : "robo", pausado_ate: null, atencao: null, prioridade: "verde", nao_lidas: 0, responsavel: null, estado: ESTADO_VAZIO() });
     this.avisar(id);
   }
 
@@ -656,7 +704,7 @@ class Atendimento {
     return this.naFila(id, () => {
       const estado = this.estadoDe(this.banco.conversa(id));
       if (estado.etapa === "aguardando") throw new Error("Aprove ou recuse o pedido atual antes de montar outro.");
-      Object.assign(estado, { itens: limpos, duvidas: [], naoAchei: [], visto: null, etapa: limpos.length ? "revisao" : "livre" });
+      Object.assign(estado, { itens: limpos, duvidas: [], naoAchei: [], visto: null, aceito: false, comValores: false, etapa: limpos.length ? "revisao" : "livre" });
       this.guardar(id, estado);
     });
   }
@@ -680,13 +728,13 @@ class Atendimento {
   async decidir(pedidoId, situacao, quem, taxa, texto) {
     const pedido = this.banco.pedido(pedidoId);
     if (!pedido) throw new Error("Pedido não encontrado.");
-    if (!this.banco.decidirPedido(pedidoId, situacao, quem, taxa === undefined ? pedido.taxa_centavos : taxa)) throw new Error("Este pedido já foi decidido por outra pessoa.");
+    if (!this.banco.decidirPedido(pedidoId, situacao, quem, taxa === undefined ? pedido.taxa_centavos : taxa, this.banco.conversa(pedido.conversa_id).responsavel)) throw new Error("Este pedido já foi decidido por outra pessoa.");
     const conversa = this.banco.conversa(pedido.conversa_id);
     const vendeu = situacao === "aprovado";
     // a venda é de quem atendeu; só aprovar o que o robô fez sozinho não conta
     this.vendas.registrar({ conversaId: conversa.id, pedidoId, vendedor: conversa.responsavel, vendeu, motivo: "Pedido recusado", valor: pedido.subtotal_centavos });
     const estado = this.estadoDe(conversa);
-    this.banco.mudarConversa(conversa.id, { responsavel: null });     // o próximo pedido pode ser de outro vendedor
+    this.banco.mudarConversa(conversa.id, { responsavel: null, prioridade: "verde" });     // o próximo pedido pode ser de outro vendedor
     if (estado.pedidoId === pedidoId) this.guardar(pedido.conversa_id, ESTADO_VAZIO(), { atencao: null });
     try {
       await this.dizer(pedido.conversa_id, texto(this.banco.pedido(pedidoId)));

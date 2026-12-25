@@ -20,9 +20,9 @@ const podeMudar = (l) => l.situacao === "esperando" && !["saiu", "entregue"].inc
 function ondeEsta(l) {
   if (l.situacao === "recebido") return ["ok", `Pago em ${NOME_FORMA[l.recebimento.pagamento]}`];
   if (l.situacao === "cancelado") return ["", "Cancelado"];
-  if (l.correcao) return ["alerta", "O galpão precisa trocar o papel"];
-  if (l.separacao) return l.separacao.estado === "pronto" ? ["ok", "Separado, no caixa"] : ["alerta", "Em separação"];
-  return l.orcamento.galpao ? ["alerta", "No galpão, ainda não imprimiu"] : ["alerta", "No caixa"];
+  if (l.correcao) return ["alerta", "O galpão precisa ver a correção"];
+  if (l.separacao) return l.separacao.estado === "pronto" ? ["ok", `Separado por ${nomeDeQuemSepara(l)}, no caixa`] : ["alerta", `Separando: ${nomeDeQuemSepara(l)}`];
+  return l.orcamento.galpao ? ["alerta", "No galpão, ninguém pegou ainda"] : ["alerta", "No caixa"];
 }
 
 function desenharMeus() {
@@ -47,7 +47,7 @@ function cartaoDoMeu(linha) {
     el("div", { class: "caixa-acoes" }, el("strong", { class: "caixa-valor" }, formatarReais(o.total_centavos)),
       podeMudar(linha) ? el("button", { type: "button", class: "botao botao-principal", onclick: comAviso(() => comecarCorrecao(linha)) }, "Alterar") : null,
       podeMudar(linha) && o.direta && podeReceberAqui() ? el("button", { type: "button", class: "botao botao-secundario", onclick: comAviso(async () => { await conferirCaixaDaqui(); await receberOrcamento(linha); await abrirMeusOrcamentos(); }) }, "Receber") : null,
-      el("button", { type: "button", class: "botao-link", onclick: () => imprimirNotinha(linha.uid) }, "Imprimir")));
+      o.direta && linha.situacao === "recebido" ? (NO_TELEFONE ? botaoNota(linha.uid, "Abrir a nota") : el("button", { type: "button", class: "botao-link", onclick: () => imprimirNota(linha.uid) }, "Imprimir a nota")) : null));
 }
 
 // Abre o orçamento para mudar: balcão na tela de orçamento, entrega no formulário de entrega.
@@ -80,8 +80,8 @@ async function comecarCorrecao({ uid, orcamento: o, separacao }) {
   else if (ficam.some(({ i, preco }) => preco.valor_centavos !== i.preco_centavos)) aviso("O preço de algum produto mudou. A correção usa o preço de hoje.", true);
 }
 
-const textoDaCorrecao = (c) => (c.impresso ? "O galpão já imprimiu este pedido. A correção também vai para ele, com o que tirar e o que pôr." : "O galpão ainda não imprimiu este pedido.");
-const avisoDeCorrigido = ({ orcamento, noGalpao }) => `${orcamento.codigo} corrigido. ${noGalpao ? "O galpão já tinha o papel: lá aparece o que mudou." : orcamento.galpao ? "Foi para o galpão." : "Foi para o caixa."}`;
+const textoDaCorrecao = (c) => (c.impresso ? "O galpão já pegou este pedido. A correção também vai para ele, com o que tirar e o que pôr." : "O galpão ainda não pegou este pedido.");
+const avisoDeCorrigido = ({ orcamento, noGalpao }) => `${orcamento.codigo} corrigido. ${noGalpao ? "O galpão já tinha pegado: lá aparece o que mudou." : orcamento.galpao ? "Foi para o galpão." : "Foi para o caixa."}`;
 
 document.getElementById("meus-busca").addEventListener("input", desenharMeus);
 setInterval(() => { if (telaAtual === "meus") abrirMeusOrcamentos().catch(() => { /* tenta de novo já já */ }); }, 8000);

@@ -39,23 +39,34 @@ const PERMISSOES = {
 };
 
 // O que cada cargo abre na tela inicial. Todas pedem código + senha.
-const TODAS = ["consulta", "meus", "televendas", "galpao", "caixa", "chatbot", "historico", "produtos", "configuracoes"];
+const TODAS = ["consulta", "meus", "televendas", "galpao", "caixa", "chatbot", "historico", "estoque", "produtos", "configuracoes"];
 const TELAS_DO_CARGO = { [PROPRIETARIO]: TODAS, Administrativo: TODAS, Gerente: TODAS, Caixa: ["caixa"], Galpão: ["galpao"] };
 const TELAS_DOS_OUTROS = ["consulta", "meus", "televendas", "caixa", "chatbot", "historico"];      // Vendedor e cargos criados pela loja
-const NOME_DA_TELA = { consulta: "as Vendas", televendas: "as Vendas", meus: "as Vendas", galpao: "o Galpão", caixa: "o Caixa", chatbot: "o WhatsApp", historico: "o Histórico", produtos: "os Produtos", configuracoes: "as Configurações" };
+const NOME_DA_TELA = { consulta: "as Vendas", televendas: "as Vendas", meus: "as Vendas", galpao: "o Galpão", caixa: "o Caixa", chatbot: "o WhatsApp", historico: "o Histórico", estoque: "o Estoque", produtos: "os Produtos", configuracoes: "as Configurações" };
 
-// Quem vende e também pode ficar no caixa faz uma coisa de cada vez: em Vendas faz orçamento (e recebe na hora o que ele
-// mesmo vendeu); no Caixa recebe os orçamentos de todos e a venda direta, mas não faz orçamento. A chefia abre tudo junto.
+// Uma pessoa pode ter mais de uma função: ["Caixa", "Galpão"]. Ela pode o que cada uma pode, somado.
+// "cargo" é o texto para mostrar e imprimir: "Caixa e Galpão". Cadastro antigo só tem o texto.
+const cargosDe = (quem) => (Array.isArray(quem.cargos) && quem.cargos.length ? quem.cargos : [quem.cargo]);
+const temCargo = (quem, ...cargos) => cargosDe(quem).some((c) => cargos.includes(c));
+const eChefia = (quem) => temCargo(quem, ...CHEFIA);
+const textoDosCargos = (cargos) => cargos.join(", ").replace(/, ([^,]*)$/, " e $1");
+
+// Quem não é da chefia faz uma coisa de cada vez: em Vendas faz orçamento (e recebe na hora o que ele mesmo vendeu, se também
+// pode ficar no caixa); no Caixa recebe os orçamentos de todos e a venda direta; no Galpão separa. A chefia abre tudo junto.
+const SOZINHAS = ["caixa", "galpao"];
 function noLugar(quem, tela) {
-  const todas = telasDo(quem.cargo);
-  if (CHEFIA.includes(quem.cargo) || !todas.includes(tela)) return { ...quem, telas: todas, todas };
-  return { ...quem, telas: tela === "caixa" ? ["caixa"] : todas.filter((t) => t !== "caixa"), todas };
+  const todas = telasDo(quem);
+  if (eChefia(quem) || !todas.includes(tela)) return { ...quem, telas: todas, todas };
+  return { ...quem, telas: SOZINHAS.includes(tela) ? [tela] : todas.filter((t) => !SOZINHAS.includes(t)), todas };
 }
 
-const telasDo = (cargo) => TELAS_DO_CARGO[cargo] || TELAS_DOS_OUTROS;
+function telasDo(quem) {
+  const abre = new Set(cargosDe(quem).flatMap((c) => TELAS_DO_CARGO[c] || TELAS_DOS_OUTROS));
+  return TODAS.filter((t) => abre.has(t));
+}
 
 function pode(usuario, permissao) {
-  return (PERMISSOES[usuario.cargo] || []).includes(permissao);
+  return cargosDe(usuario).some((c) => (PERMISSOES[c] || []).includes(permissao));
 }
 
 function gerarHash(senha, sal) {
@@ -70,7 +81,7 @@ function confere(senha, usuario) {
 }
 
 function eProprietario(usuario) {
-  return usuario.cargo === PROPRIETARIO;
+  return temCargo(usuario, PROPRIETARIO);
 }
 
 function publico(usuario) {
@@ -88,6 +99,15 @@ function limparCargo(cargo) {
   const sugerido = CARGOS_SUGERIDOS.find((c) => c.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
     === texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase());
   return sugerido || texto;
+}
+
+// As funções escolhidas no cadastro, sem repetir e sempre na mesma ordem.
+function limparCargos({ cargos, cargo }) {
+  const lista = [...new Set((Array.isArray(cargos) ? cargos : [cargo]).map(limparCargo).filter(Boolean))];
+  if (!lista.length) throw new Error("Escolha pelo menos uma função.");
+  if (lista.length > 10 || lista.some((c) => c.length > 40)) throw new Error("Confira as funções escolhidas.");
+  const ordem = (c) => (CARGOS_SUGERIDOS.indexOf(c) + 1) || CARGOS_SUGERIDOS.length + 1;
+  return lista.sort((a, b) => ordem(a) - ordem(b));
 }
 
 class Seguranca {
@@ -115,6 +135,7 @@ class Seguranca {
       if (!u.codigo) { u.codigo = proximo; proximo = String(Number(proximo) + 1).padStart(3, "0"); }
       if (!u.cargo) u.cargo = u.papel === "proprietario" ? PROPRIETARIO : "Administrativo";
       delete u.papel;
+      if (!Array.isArray(u.cargos) || !u.cargos.length) u.cargos = [u.cargo];      // cadastro de quando era uma função só
     }
     return dados;
   }
@@ -172,23 +193,22 @@ class Seguranca {
   criarProprietario({ codigo, nome, senha }) {
     if (this.temProprietario()) throw new Error("Já existe proprietário. Os outros são criados em Configurações → Funcionários.");
     const dados = this.ler();
-    const usuario = this.montarNovo(dados, { codigo, nome, senha, cargo: PROPRIETARIO });
+    const usuario = this.montarNovo(dados, { codigo, nome, senha, cargos: [PROPRIETARIO] });
     dados.usuarios.push(usuario);
     this.gravar(dados);
     return this.abrirSessao(usuario);
   }
 
-  montarNovo(dados, { codigo, nome, senha, cargo, descontoMaximo = 0 }) {
+  montarNovo(dados, { codigo, nome, senha, cargo, cargos, descontoMaximo = 0 }) {
     const codigoLimpo = limparCodigo(codigo) || this.proximoCodigo(dados);
     this.validarCodigoNovo(codigoLimpo, dados);
     const nomeLimpo = String(nome || "").trim();
     if (!nomeLimpo) throw new Error("Digite o nome.");
-    const cargoLimpo = limparCargo(cargo);
-    if (!cargoLimpo) throw new Error("Escolha ou digite o cargo.");
+    const funcoes = limparCargos({ cargos, cargo });
     this.validarSenhaNova(senha);
     const sal = crypto.randomBytes(16).toString("hex");
     const usuario = {
-      id: crypto.randomUUID(), codigo: codigoLimpo, nome: nomeLimpo, cargo: cargoLimpo,
+      id: crypto.randomUUID(), codigo: codigoLimpo, nome: nomeLimpo, cargo: textoDosCargos(funcoes), cargos: funcoes,
       descontoMaximo: 0, sal, hash: gerarHash(senha, sal),
       criadoEm: new Date(this.agora()).toISOString(),
     };
@@ -264,8 +284,8 @@ class Seguranca {
     if (!usuarios.length) throw new Error("Nenhum funcionário cadastrado neste computador. Cadastre em Configurações.");
     const u = usuarios.find((x) => x.codigo === limparCodigo(codigo));
     if (!u) throw new Error(`Não achei o código ${limparCodigo(codigo)}. Confira com o proprietário.`);
-    if (tela && !telasDo(u.cargo).includes(tela)) throw new Error(`${u.nome} (${u.cargo}) não abre ${NOME_DA_TELA[tela]}.`);
-    return { nome: u.nome, codigo: u.codigo, cargo: u.cargo, telas: telasDo(u.cargo), descontoProprio: CHEFIA.includes(u.cargo) ? 0 : u.descontoMaximo };
+    if (tela && !telasDo(u).includes(tela)) throw new Error(`${u.nome} (${u.cargo}) não abre ${NOME_DA_TELA[tela]}.`);
+    return { nome: u.nome, codigo: u.codigo, cargo: u.cargo, cargos: u.cargos, telas: telasDo(u), descontoProprio: eChefia(u) ? 0 : u.descontoMaximo };
   }
 
   // Entrar numa parte do programa: código + senha, e o cargo precisa abrir essa tela.
@@ -288,16 +308,16 @@ class Seguranca {
     const dados = this.ler();
     return {
       proximoCodigo: this.proximoCodigo(dados),
-      cargos: [...new Set([...CARGOS_SUGERIDOS, ...dados.usuarios.map((u) => u.cargo)])],
+      cargos: [...new Set([...CARGOS_SUGERIDOS, ...dados.usuarios.flatMap((u) => u.cargos)])],
     };
   }
 
-  salvarUsuario({ id, codigo, nome, cargo, senha, descontoMaximo }) {
+  salvarUsuario({ id, codigo, nome, cargo, cargos, senha, descontoMaximo }) {
     this.exigir("proprietario");
     const dados = this.ler();
 
     if (!id) {
-      const usuario = this.montarNovo(dados, { codigo, nome, senha, cargo, descontoMaximo });
+      const usuario = this.montarNovo(dados, { codigo, nome, senha, cargo, cargos, descontoMaximo });
       dados.usuarios.push(usuario);
       this.gravar(dados);
       return publico(usuario);
@@ -313,11 +333,10 @@ class Seguranca {
     }
     const nomeLimpo = String(nome || "").trim();
     if (!nomeLimpo) throw new Error("Digite o nome.");
-    const cargoLimpo = limparCargo(cargo);
-    if (!cargoLimpo) throw new Error("Escolha ou digite o cargo.");
-    const deixaDeSerProprietario = eProprietario(usuario) && cargoLimpo !== PROPRIETARIO;
+    const funcoes = limparCargos({ cargos, cargo });
+    const deixaDeSerProprietario = eProprietario(usuario) && !funcoes.includes(PROPRIETARIO);
     if (deixaDeSerProprietario && dados.usuarios.filter(eProprietario).length === 1) {
-      throw new Error("Esse é o único proprietário. Cadastre outro proprietário antes de mudar o cargo dele.");
+      throw new Error("Esse é o único proprietário. Cadastre outro proprietário antes de tirar essa função dele.");
     }
     if (senha) {
       this.validarSenhaNova(senha);
@@ -326,7 +345,8 @@ class Seguranca {
     }
     if (!usuario.hash) throw new Error(`Cadastre uma senha para ${nomeLimpo}.`);
     usuario.nome = nomeLimpo;
-    usuario.cargo = cargoLimpo;
+    usuario.cargo = textoDosCargos(funcoes);
+    usuario.cargos = funcoes;
     this.aplicarDesconto(usuario, descontoMaximo);
     this.gravar(dados);
     if (this.sessao && this.sessao.usuario.id === usuario.id) this.sessao.usuario = publico(usuario);
@@ -379,4 +399,4 @@ class Seguranca {
   }
 }
 
-module.exports = { Seguranca, noLugar, CHEFIA, TAMANHO_MINIMO, PROPRIETARIO, CARGOS_SUGERIDOS, PERMISSOES };
+module.exports = { Seguranca, noLugar, eChefia, temCargo, TAMANHO_MINIMO, PROPRIETARIO, CARGOS_SUGERIDOS, PERMISSOES };

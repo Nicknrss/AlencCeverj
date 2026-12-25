@@ -13,6 +13,7 @@ const { instalarWhisper } = require("./instalar-whisper.js");
 const { Atendimento } = require("./atendimento.js");
 const { Acesso } = require("./acesso.js");
 const { FilaCaixa } = require("./caixa.js");
+const { Estoque } = require("./estoque.js");
 const { CanalQrCode } = require("./canais/qrcode.js");
 const { CanalOficial } = require("./canais/oficial.js");
 const { criarServidor } = require("./servidor.js");
@@ -33,6 +34,8 @@ function criarRobo({ nomeLoja, pastaDados, pastaWhisper = path.join(RAIZ, "whisp
   let porta = 0;
   let canal = null;
   let servidor = null;
+  let relogio = null;      // à meia-noite fecha o relatório do dia
+  const fecharDias = () => { try { robo.caixa.fecharDias(); } catch (e) { console.error(`Relatório do dia: ${e.message}`); } };
 
   const avisar = (id) => { if (servidor) servidor.avisar(id); };
   const atendimento = new Atendimento({
@@ -57,7 +60,7 @@ function criarRobo({ nomeLoja, pastaDados, pastaWhisper = path.join(RAIZ, "whisp
   }
 
   const robo = {
-    loja, banco, opcoes, catalogo, atendimento, acesso: new Acesso(banco), caixa: new FilaCaixa(banco),
+    loja, banco, opcoes, catalogo, atendimento, acesso: new Acesso(banco), caixa: new FilaCaixa(banco), estoque: new Estoque(banco),
 
     async trocarCanal() {
       if (canal) await canal.parar();
@@ -118,10 +121,14 @@ function criarRobo({ nomeLoja, pastaDados, pastaWhisper = path.join(RAIZ, "whisp
       porta = servidor.address().port;
       robo.trocarCanal().catch((e) => console.error(`WhatsApp: ${e.message}`));
       atendimento.retomar();
+      fecharDias();
+      relogio = setInterval(fecharDias, 60000);
+      relogio.unref();
       return servidor;
     },
 
     async parar() {
+      clearInterval(relogio);
       atendimento.parar();
       catalogo.parar();
       if (canal) await canal.parar();

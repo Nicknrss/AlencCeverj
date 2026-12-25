@@ -88,7 +88,7 @@ test("campos do cadastro detalhado: marca, volume, código de barras e observaç
   assert.equal(agua.precos.unidade_comercio, 1.75);
 
   // código de barras com letra ou repetido
-  assert.throws(() => catalogo.aplicarProduto(dados, { ...agua, codigo: "0003", codigo_barras: "7894900530001" }, { novo: true }), /código de barras repetido/);
+  assert.throws(() => catalogo.aplicarProduto(dados, { ...agua, codigo: "0003", codigo_barras: "7894900530001" }, { novo: true }), /código de barras \d+ repetido/);
   assert.throws(() => catalogo.aplicarProduto(dados, { ...agua, codigo_barras: "123" }, { novo: false }), /8 a 14 números/);
 
   // campo opcional vazio some do JSON

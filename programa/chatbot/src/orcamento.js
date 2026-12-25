@@ -43,6 +43,12 @@ function assinatura(conta) {
   return JSON.stringify(conta.linhas.map((l) => [l.codigo, l.modalidade, l.quantidade, l.preco_centavos]));
 }
 
+// Algum item que o cliente viu está com outro preço? Item novo ou quantidade trocada não conta: foi ele que pediu.
+function precoMudou(visto, conta) {
+  const antes = new Map((visto ? JSON.parse(visto) : []).map(([codigo, modalidade, , preco]) => [`${codigo} ${modalidade}`, preco]));
+  return conta.linhas.some((l) => { const p = antes.get(`${l.codigo} ${l.modalidade}`); return p !== undefined && p !== l.preco_centavos; });
+}
+
 function listaDeItens(linhas) {
   return linhas.map((l) => `• ${l.quantidade} × ${l.nome} (${l.descricao})\n   ${reais(l.preco_centavos)} cada = *${reais(l.subtotal_centavos)}*`).join("\n");
 }
@@ -50,7 +56,7 @@ function listaDeItens(linhas) {
 // anotação enquanto o cliente monta o pedido; os valores só aparecem se a loja deixa o robô mandar
 function textoAnotado(conta, { naoAchei = [], valores = true } = {}) {
   return [
-    `📝 *Anotei até agora:*\n\n${valores ? `${listaDeItens(conta.linhas)}\n\n*Parcial: ${reais(conta.total)}*` : conta.linhas.map((l) => `• ${l.quantidade} × ${l.nome} (${l.descricao})`).join("\n")}`,
+    `📝 *Veja se anotei certo:*\n\n${valores ? `${listaDeItens(conta.linhas)}\n\n*Total dos itens: ${reais(conta.total)}*` : conta.linhas.map((l) => `• ${l.quantidade} × ${l.nome} (${l.descricao})`).join("\n")}`,
     naoAchei.length ? `⚠️ Não achei: ${naoAchei.join(", ")}. Se quiser, escreva de outro jeito.` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -69,6 +75,17 @@ function textoOrcamento(conta, { naoAchei = [], aviso = "", entrega = null, nome
     [nome ? `👤 ${[nome, String(telefone).replace(/^55(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3")].filter(Boolean).join(" · ")}` : "", textoEntrega(entrega)].filter(Boolean).join("\n"),
     naoAchei.length ? `⚠️ Não achei: ${naoAchei.join(", ")}. Se quiser, escreva de outro jeito.` : "",
     "Está tudo certo? Responda *SIM* para mandar o pedido para a loja, ou me diga o que mudar.",
+  ].filter(Boolean).join("\n\n");
+}
+
+// Pedido alterado depois da lista: vai o resumo pronto, sem perguntar de novo.
+function textoRecebido(conta, { numero, entrega, taxa = null }) {
+  const total = conta.total + (entrega && entrega.tipo === "entrega" ? taxa || 0 : 0);
+  return [
+    `🙌 Recebemos seu pedido *nº ${numero}*!`,
+    `${listaDeItens(conta.linhas)}\n\n${[linhaDaTaxa(entrega, taxa), `*Total: ${reais(total)}*`].filter(Boolean).join("\n")}`,
+    textoEntrega(entrega),
+    "Ele ainda *não está confirmado*: a loja vai conferir e já te responde por aqui. Se algo estiver errado, é só falar.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -96,4 +113,4 @@ function textoAprovado(pedido) {
   ].filter(Boolean).join("\n\n");
 }
 
-module.exports = { MAXIMO, PAGAMENTOS, reais, precoDe, escolherModalidade, calcular, assinatura, textoAnotado, textoOrcamento, textoEntrega, textoAprovado };
+module.exports = { MAXIMO, PAGAMENTOS, reais, precoDe, escolherModalidade, calcular, assinatura, precoMudou, textoRecebido, textoAnotado, textoOrcamento, textoEntrega, textoAprovado };

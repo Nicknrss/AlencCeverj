@@ -17,6 +17,10 @@ function abasDoDono() {
   return el("div", { class: "abas tres", role: "group", "aria-label": "O que ver" }, aba("vendedores", "Chatbot"), aba("dia", "Pedidos do dia"), aba("caixa", "Caixa"));
 }
 
+// quem respondeu por cada etapa do pedido
+const linhaResponsaveis = (lista) => el("p", { class: "fraco responsaveis" }, lista.map((r) => el("span", {}, `${r.papel}: `, el("strong", {}, r.quem), r.em ? ` ${r.hora || soHora(r.em)}` : "")));
+const linkPdf = (href, texto) => el("a", { class: "nota-pdf", href, target: "_blank", rel: "noreferrer" }, icone("download", "p"), texto);
+
 const hojeLoja = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 
 function quadrosDoResumo(r) {
@@ -38,20 +42,28 @@ async function desenharLoja() {
 async function montarDia() {
   diaLoja = diaLoja || hojeLoja();
   const pedido = diaLoja;
-  const [a, m, d] = pedido.split("-").map(Number);
-  const r = await pedir(`/api/loja/dia?dia=${pedido}&de=${+new Date(a, m - 1, d)}&ate=${+new Date(a, m - 1, d + 1)}`);
+  const [r, dias] = await Promise.all([pedir(`/api/loja/dia?dia=${pedido}`), pedir("/api/loja/dias")]);
+  const verDia = (dia) => { diaLoja = dia; tentar(desenharRelatorio); };
+  const porExtenso = (dia) => dia.split("-").reverse().join("/");
   if (pedido !== diaLoja) return null;
   const campo = el("input", { class: "campo", type: "date", value: pedido, max: hojeLoja() });
-  campo.addEventListener("change", () => { if (campo.value) { diaLoja = campo.value; tentar(desenharRelatorio); } });
-  const situacao = (p) => (p.situacao === "recebido" ? el("span", { class: "etiqueta ok" }, `Pago: ${FORMAS_LOJA[p.pagamento]}`) : p.situacao === "cancelado" ? el("span", { class: "etiqueta perigo" }, "Cancelado") : el("span", { class: "etiqueta alerta" }, "Esperando"));
-  return [el("div", { class: "filtros" }, el("label", { class: "rotulo" }, "Dia", campo)),
+  campo.addEventListener("change", () => { if (campo.value) verDia(campo.value); });
+  const situacao = (p) => (p.situacao === "recebido" ? el("span", { class: "etiqueta ok" }, `Pago: ${FORMAS_LOJA[p.pagamento]}${p.outro_dia ? ` em ${p.outro_dia}` : ""}`) : p.situacao === "cancelado" ? el("span", { class: "etiqueta perigo" }, "Cancelado") : el("span", { class: "etiqueta alerta" }, "Esperando"));
+  return [el("div", { class: "filtros" }, el("label", { class: "rotulo" }, "Dia", campo), r.pedidos.length ? linkPdf(`/api/loja/dia.pdf?dia=${pedido}`, "PDF do dia") : null),
+    el("p", { class: "fraco" }, r.fechado_em ? `Das 00:00 às 23:59. Fechado em ${dataHoraLoja(r.fechado_em)}.` : pedido === hojeLoja() ? "Desde as 00:00. Fecha sozinho às 23:59." : "Das 00:00 às 23:59."),
+    dias.length ? el("details", { class: "dias-fechados" }, el("summary", {}, `Dias fechados (${dias.length})`),
+      el("ul", { class: "resultados" }, dias.map((x) => el("li", {}, el("button", { type: "button", class: "fechamento-botao", onclick: () => verDia(x.dia) },
+        el("div", { class: "linha" }, el("strong", { class: "cresce" }, porExtenso(x.dia)), el("span", { class: "fraco" }, contagem(x.vendas, "venda", "vendas")), el("strong", { class: "num" }, reais(x.total_centavos)))))))) : null,
     el("section", { class: "resumo", "aria-label": "Total" }, el("p", {}, el("strong", { class: "grande num" }, reais(r.resumo.total_centavos)), el("span", {}, [contagem(r.resumo.vendas, "venda paga", "vendas pagas"), r.esperando.pedidos ? `${contagem(r.esperando.pedidos, "esperando", "esperando")} (${reais(r.esperando.total_centavos)})` : "", r.cancelado.pedidos ? contagem(r.cancelado.pedidos, "cancelado", "cancelados") : ""].filter(Boolean).join(", ")))),
-    r.resumo.vendas ? el("div", { class: "fichas" }, ...quadrosDoResumo(r.resumo).filter(Boolean)) : null,
+    r.pedidos.length ? el("div", { class: "fichas" }, ...[...(r.resumo.vendas ? quadrosDoResumo(r.resumo) : []),
+      r.equipe.length ? quadroLoja("Quem fez o quê", ...r.equipe.map((p) => el("div", {}, el("strong", {}, p.nome), el("p", { class: "fraco" }, p.papeis.map((x) => `${x.papel}: ${x.vezes}`).join(", "))))) : null].filter(Boolean)) : null,
     el("h2", {}, "Todos os pedidos"),
     r.pedidos.length ? el("ul", { class: "resultados" }, [...r.pedidos].reverse().map((p) => el("li", {},
       el("div", { class: "linha" }, el("strong", { class: "cresce" }, `${p.origem} ${p.codigo || `nº ${p.id}`}${p.cliente ? ` · ${p.cliente}` : ""}`), situacao(p), el("strong", { class: "num" }, reais(p.total_centavos))),
       el("p", {}, p.itens.map((i) => `${i.quantidade}× ${i.nome} (${i.descricao})`).join(", ")),
-      el("p", { class: "fraco" }, [soHora(p.feito_em), p.vendedor, p.computador].filter(Boolean).join(" · "))))) : el("p", { class: "fraco" }, "Nenhum pedido neste dia.")].filter(Boolean);
+      el("p", { class: "fraco" }, [p.feito_hora, p.computador].filter(Boolean).join(" · ")),
+      linhaResponsaveis(p.responsaveis),
+      linkPdf(`/api/loja/nota/${encodeURIComponent(p.uid)}`, "Nota em PDF")))) : el("p", { class: "fraco" }, "Nenhum pedido neste dia.")].filter(Boolean);
 }
 
 async function montarCaixa() {

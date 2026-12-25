@@ -9,7 +9,8 @@
 
 "use strict";
 
-const { PAGAMENTOS, montarDoRobo, versaoDe, resumoDosItens, correcaoDo } = require("./orcamentos.js");
+const { PAGAMENTOS, montarDoRobo, versaoDe, resumoDosItens, correcaoDo, entregaDe } = require("./orcamentos.js");
+const { relatorioDoDia } = require("./chatbot/src/relatorios.js");
 
 const MUDOU = "Este orçamento foi corrigido agora. Confira os itens e o valor novo.";
 const JA_FOI = "Este orçamento já foi recebido ou saiu da fila.";
@@ -30,6 +31,9 @@ class Caixa {
   async trocar() {
     if (!this.dividida()) { this.fila = { lista: [], pedidos: [] }; return; }
     for (const o of this.orcamentos.listar().filter((x) => x.caixa && !x.caixa.enviado)) await this.mandar(o);
+    for (const o of this.orcamentos.listar().filter((x) => x.caixa && x.caixa.enviado && x.caixa.entregaEnviada === false)) {
+      if (await this.robo.entregaNoCaixa(o.uid, entregaDe(o))) this.orcamentos.anotarCaixa(o.uid, { entregaEnviada: true });
+    }
     this.fila = await this.robo.filaDoCaixa();
     // o que foi recebido em outro computador aparece no histórico deste
     const daqui = new Map(this.orcamentos.listar().map((o) => [o.uid, o]));
@@ -56,10 +60,10 @@ class Caixa {
     const locais = this.orcamentos.listar().filter((o) => o.caixa);
     // feito agora e ainda a caminho da fila da loja: já aparece aqui
     for (const o of locais) {
-      if (!this.dividida() || !o.caixa.enviado || (falha && o.caixa.situacao !== "esperando")) linhas.set(o.uid, { uid: o.uid, orcamento: o, ...o.caixa });
+      if (!this.dividida() || !o.caixa.enviado || (falha && o.caixa.situacao !== "esperando")) linhas.set(o.uid, { uid: o.uid, orcamento: o, ...o.caixa, entrega: entregaDe(o) });
     }
     if (!falha) {
-      for (const l of this.fila.lista) if (!linhas.has(l.uid)) linhas.set(l.uid, { uid: l.uid, orcamento: l.dados, situacao: l.situacao, recebimento: l.recebimento, separacao: l.separacao });
+      for (const l of this.fila.lista) if (!linhas.has(l.uid)) linhas.set(l.uid, { uid: l.uid, orcamento: l.dados, situacao: l.situacao, recebimento: l.recebimento, separacao: l.separacao, entrega: l.entrega || null });
       for (const p of this.fila.pedidos) linhas.set(p.uid, { uid: p.uid, orcamento: montarDoRobo(p), situacao: "esperando", recebimento: null, separacao: null });
     }
     return { falha, computador: this.computador, linhas: [...linhas.values()].map((l) => ({ ...l, correcao: correcaoDo(l.orcamento, l.separacao) })) };
@@ -72,7 +76,7 @@ class Caixa {
   }
 
   // Troca os itens e dados de um orçamento ainda não pago. versao: a que a pessoa abriu para mudar.
-  // Se o galpão já imprimiu, continua com ele: lá aparece o que tirar e o que pôr, e só segue com o papel novo.
+  // Se o galpão já imprimiu, continua com ele: lá aparece o que tirar e o que pôr, e só segue depois de conferir.
   async corrigir(uid, pedido, catalogo, autorizacao, quem, todos = false) {
     const linha = await this.buscar(uid);
     const antes = linha.orcamento;
@@ -90,29 +94,37 @@ class Caixa {
     return { orcamento: novo, noGalpao };
   }
 
-  // todos os pedidos da loja feitos entre dois horários (ms), de qualquer computador, em ordem
-  async periodo(de, ate) {
-    const linhas = new Map();
-    for (const o of this.orcamentos.listar()) {
-      const em = Date.parse(o.criado_em);
-      if (o.caixa && em >= de && em < ate) linhas.set(o.uid, { uid: o.uid, orcamento: { ...o, computador: this.computador }, situacao: o.caixa.situacao, recebimento: o.caixa.recebimento });
-    }
+  // O relatório de um dia, das 00:00 às 23:59, com a loja toda. Quem monta e guarda é o computador do chatbot (ou o servidor).
+  // Sem ele, sai só com os pedidos deste computador, e "falha" diz por quê.
+  async relatorio(dia) {
     let falha = "";
     if (this.dividida()) {
       try {
         await this.sincronizar();
-        const { lista, pedidos } = await this.robo.filaDoPeriodo(de, ate);
-        for (const l of lista) linhas.set(l.uid, { uid: l.uid, orcamento: l.dados, situacao: l.situacao, recebimento: l.recebimento });
-        for (const p of pedidos) linhas.set(p.uid, { uid: p.uid, orcamento: montarDoRobo(p), situacao: "esperando", recebimento: null });
+        return await this.robo.relatorioDoDia(dia);
       } catch (erro) { falha = erro.message; }
     }
-    return { falha, daLoja: this.dividida(), linhas: [...linhas.values()].sort((a, b) => Date.parse(a.orcamento.criado_em) - Date.parse(b.orcamento.criado_em)) };
+    const linhas = this.orcamentos.listar().filter((o) => o.caixa)
+      .map((o) => ({ uid: o.uid, orcamento: { ...o, computador: this.computador }, situacao: o.caixa.situacao, recebimento: o.caixa.recebimento, separacao: o.caixa.separacao, entrega: entregaDe(o) }))
+      .sort((a, b) => Date.parse(a.orcamento.criado_em) - Date.parse(b.orcamento.criado_em));
+    return relatorioDoDia(dia, { falha, daLoja: this.dividida(), linhas });
   }
 
   async buscar(uid) {
     const linha = (await this.listar()).linhas.find((l) => l.uid === uid);
     if (!linha) throw new Error("Este orçamento não está mais na fila do caixa.");
     return linha;
+  }
+
+  // Um pedido de qualquer dia, para a nota em PDF.
+  async um(uid) {
+    const naFila = (await this.listar()).linhas.find((l) => l.uid === uid);
+    if (naFila) return naFila;
+    const daLoja = this.dividida() ? await this.robo.pedidoDaLoja(uid) : null;
+    if (daLoja) return daLoja;
+    const o = this.orcamentos.listar().find((x) => x.uid === uid && x.caixa);
+    if (!o) throw new Error("Não achei este pedido.");
+    return { uid, orcamento: o, ...o.caixa, entrega: entregaDe(o) };
   }
 
   // versao: a que está na tela de quem recebe. Se o vendedor corrigiu nesse meio-tempo, o valor é outro.
@@ -147,30 +159,42 @@ class Caixa {
   }
 
   // estado: "separando" (imprimiu e está juntando), "pronto", "devolvido" (cancelado: guardou os produtos de volta) ou null (volta para a lista).
-  // A separação guarda a versão e os itens do papel. Se o orçamento mudar depois, só segue com o papel novo (imprimiu).
-  async separar(uid, estado, quem, { versao = null, imprimiu = false } = {}) {
+  // A separação guarda a versão e os itens que a pessoa viu. Se o orçamento mudar depois, só segue depois de conferir de novo (conferiu): imprimiu a correção ou viu na tela.
+  // Quem pegou fica responsável; outra pessoa só mexe se assumir.
+  async separar(uid, estado, quem, { versao = null, conferiu = false, assumir = false } = {}) {
     const linha = await this.buscar(uid);
     const o = linha.orcamento;
     const separacao = estado ? { estado, quem: { nome: quem.nome, codigo: quem.codigo }, em: new Date().toISOString(), versao: versaoDe(o), itens: resumoDosItens(o.itens) } : null;
+    if (separacao) {
+      // quem separou, quem assumiu no lugar e quem liberou: tudo fica para o relatório do dono
+      const s = linha.separacao;
+      const passos = s ? s.historico || [{ estado: s.estado, quem: s.quem, em: s.em }] : [];
+      const ultimo = passos.at(-1);
+      const repetiu = ultimo && ultimo.estado === estado && ultimo.quem && ultimo.quem.codigo === quem.codigo;
+      separacao.historico = repetiu ? passos : [...passos, { estado, quem: separacao.quem, em: separacao.em }].slice(-20);
+    }
     if ((linha.situacao === "cancelado") !== (estado === "devolvido")) throw new Error(linha.situacao === "cancelado" ? "Este pedido foi cancelado." : "Este pedido não foi cancelado.");
     if (estado !== "devolvido") {
       if (versao && versao !== versaoDe(o)) throw new Error("Este pedido foi corrigido agora. Confira de novo.");
-      if (linha.correcao && !imprimiu) throw new Error("Este pedido foi corrigido. Imprima a correção antes de continuar.");
+      if (linha.correcao && !conferiu) throw new Error("Este pedido foi corrigido. Confira o que mudou antes de continuar.");
     }
-    const local = this.orcamentos.listar().find((o) => o.uid === uid);
+    const local = this.orcamentos.listar().find((x) => x.uid === uid);
+    for (const s of [linha.separacao, local && local.caixa.separacao]) {
+      if (s && s.estado === "separando" && s.quem && s.quem.codigo !== quem.codigo && !assumir && estado !== "devolvido") throw new Error(`${s.quem.nome} já está separando este pedido. Para continuar no lugar, assuma.`);
+    }
     if (this.dividida() && !(local && !local.caixa.enviado)) {
       if (this.fila.pedidos.some((p) => p.uid === uid)) await this.robo.mandarParaCaixa(uid, linha.orcamento, true);
-      if (!(await this.robo.separarNoGalpao(uid, separacao, versaoDe(o)))) throw new Error("Este pedido mudou agora. Confira de novo.");
+      if (!(await this.robo.separarNoGalpao(uid, separacao, versaoDe(o), assumir || estado === "devolvido" ? undefined : quem.codigo))) throw new Error("Outra pessoa pegou ou mudou este pedido agora. Confira de novo.");
     }
     if (local) this.orcamentos.anotarCaixa(uid, { separacao });
     return separacao;
   }
 
   // o orçamento foi cancelado ou apagado neste computador: sai da fila também
-  async desistir(ids, motivo) {
+  async desistir(ids, motivo, quem = null) {
     const alvo = new Set(ids);
     for (const o of this.orcamentos.listar()) {
-      if (alvo.has(o.id) && o.caixa && o.caixa.situacao === "esperando") this.orcamentos.anotarCaixa(o.uid, { situacao: "cancelado", recebimento: { motivo, em: new Date().toISOString() }, enviado: false }, "esperando");
+      if (alvo.has(o.id) && o.caixa && o.caixa.situacao === "esperando") this.orcamentos.anotarCaixa(o.uid, { situacao: "cancelado", recebimento: { motivo, quem, em: new Date().toISOString() }, enviado: false }, "esperando");
     }
     if (this.andando) await this.andando.catch(() => {});      // a que já estava no meio não levou esta mudança
     await this.sincronizar();

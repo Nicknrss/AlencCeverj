@@ -161,7 +161,7 @@
     const t = String(termo || "").trim();
     if (!t) return [];
     // código do produto ou código de barras exato
-    const porCodigo = catalogo.find((p) => p.codigo === t || (p.codigo_barras && p.codigo_barras === t));
+    const porCodigo = catalogo.find((p) => p.codigo === t || (p.codigo_barras && (p.codigo_barras === t || (p.outros_codigos || []).includes(t))));
     if (porCodigo) return [{ produto: porCodigo, nota: 2, completo: true }];
     // "de", "com", "e"... não ajudam a achar o produto ("pão de queijo" ≠ "Bucha de Tela")
     const todas = palavras(t);

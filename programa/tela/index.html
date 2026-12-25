@@ -7,9 +7,10 @@
   <title>Alencar Central</title>
   <link rel="icon" href="icones/icone-192.png">
   <link rel="stylesheet" href="style.css">
-  <!-- a ordem importa: base → consulta → lista → produtos → televendas → caixa → galpão → configurações → início → chatbot -->
+  <!-- a ordem importa: base → consulta → bipar → lista → produtos → televendas → caixa → galpão → configurações → estoque → início → chatbot -->
   <script src="base.js" defer></script>
   <script src="consulta.js" defer></script>
+  <script src="bipar.js" defer></script>
   <script src="lista-leitor.js" defer></script>
   <script src="lista.js" defer></script>
   <script src="produtos.js" defer></script>
@@ -19,6 +20,7 @@
   <script src="galpao.js" defer></script>
   <script src="configuracoes.js" defer></script>
   <script src="meus.js" defer></script>
+  <script src="estoque.js" defer></script>
   <script src="inicio.js" defer></script>
   <script src="chatbot.js" defer></script>
 </head>
@@ -62,6 +64,10 @@
         <span class="so-aberta">Produtos</span>
         <span id="contador-pendentes" class="contador contador-alerta" hidden title="Alterações não salvas">0</span>
       </button>
+      <button data-tela="estoque" title="Estoque">
+        <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v5H4zM5.5 9v11h13V9M9.5 13h5"/></svg>
+        <span class="so-aberta">Estoque</span>
+      </button>
       <button data-tela="relatorio" title="Área do dono">
         <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg>
         <span class="so-aberta">Área do dono</span>
@@ -95,6 +101,7 @@
       </div>
 
       <!-- Vendas é uma aba só: balcão, entrega e WhatsApp (cada um tem a sua tela, embaixo) -->
+      <div id="quem-usa" class="quem-usa" role="status" aria-label="Quem está usando este aparelho" hidden></div>
       <div id="tipo-venda" class="tipo-venda segmentado" role="group" aria-label="Tipo de venda">
         <button type="button" data-venda="consulta" aria-pressed="true">Balcão</button>
         <button type="button" data-venda="televendas" aria-pressed="false">Entrega <span id="contador-televendas" class="contador" hidden>0</span></button>
@@ -114,6 +121,7 @@
         <div class="inicio-outros">
           <button type="button" class="botao botao-secundario" data-abrir="relatorio">Área do dono</button>
           <button type="button" class="botao botao-secundario" data-abrir="historico">Histórico</button>
+          <button type="button" class="botao botao-secundario" data-abrir="estoque">Estoque</button>
           <button type="button" class="botao botao-secundario" data-abrir="produtos">Produtos</button>
           <button type="button" class="botao botao-secundario" data-abrir="configuracoes">Configurações</button>
         </div>
@@ -145,6 +153,7 @@
             </button>
           </div>
           <div id="detalhe" class="detalhe"></div>
+          <button id="ver-orcamento" class="botao botao-principal ver-orcamento" type="button" hidden></button>
         </div>
 
         <aside class="painel-orcamento" aria-label="Orçamento">
@@ -179,13 +188,14 @@
         <div class="cabecalho-tela">
           <div>
             <h1>Entrega</h1>
-            <p>Pedido por telefone ou WhatsApp com entrega: imprime a comanda do entregador e a nota do cliente.</p>
+            <p>Pedido por telefone ou WhatsApp com entrega.</p>
           </div>
           <div class="acoes">
             <button id="botao-pedidos-robo" class="botao botao-secundario" type="button">Pedidos do WhatsApp</button>
             <button id="botao-novo-pedido" class="botao botao-secundario" type="button">Limpar pedido</button>
           </div>
         </div>
+        <div id="robo-prontos" class="caixa-fila robo-prontos"></div>
         <div class="televendas">
           <div id="televenda-formulario" class="pilha"></div>
           <aside class="cartao pedidos-do-dia">
@@ -249,7 +259,7 @@
         <div class="cabecalho-tela">
           <div>
             <h1>Galpão</h1>
-            <p>Imprima o pedido, separe tudo e leve para o caixa.</p>
+            <p>Pegue um pedido, marque o que já separou e leve para o caixa.</p>
           </div>
         </div>
         <p id="galpao-falha" class="mensagem erro" role="status" hidden></p>
@@ -297,6 +307,22 @@
         </div>
       </section>
 
+      <!-- ===== ESTOQUE (só a chefia; ainda não interfere na venda) ===== -->
+      <section id="tela-estoque" class="tela">
+        <div class="cabecalho-tela">
+          <div>
+            <h1>Estoque</h1>
+            <p>Só para controle: por enquanto a venda não desconta nem é bloqueada.</p>
+          </div>
+          <div class="acoes"><button id="estoque-movimentos" class="botao botao-secundario" type="button">Últimos lançamentos</button></div>
+        </div>
+        <div class="caixa-filtros estoque-filtros">
+          <div class="busca linha-codigo"><input id="estoque-busca" class="campo" type="search" placeholder="Bipe ou pesquise o produto" aria-label="Procurar no estoque" autocomplete="off"></div>
+          <select id="estoque-mostrar" class="campo" aria-label="Mostrar"><option value="todos">Todos</option><option value="contados">Já lançados</option><option value="acabando">Acabando</option></select>
+        </div>
+        <div id="estoque-lista" class="cartao estoque-lista"></div>
+      </section>
+
       <!-- ===== HISTÓRICO ===== -->
       <section id="tela-historico" class="tela">
         <div class="cabecalho-tela">
@@ -325,13 +351,23 @@
           <div>
             <h1>Área do dono</h1>
             <div class="segmentado parte-dono" role="group" aria-label="O que ver">
-              <button type="button" data-dono="pedidos" aria-pressed="true">Pedidos do dia</button>
+              <button type="button" data-dono="pedidos" aria-pressed="true">Relatório do dia</button>
+              <button type="button" data-dono="dias" aria-pressed="false">Dias fechados</button>
               <button type="button" data-dono="fechamentos" aria-pressed="false">Fechamentos do caixa</button>
             </div>
           </div>
-          <div id="dono-dia" class="acoes"><input id="dia-relatorio" class="campo" type="date" aria-label="Dia"><button id="botao-imprimir-dia" class="botao botao-principal" type="button">Imprimir</button></div>
+          <div id="dono-dia" class="acoes"><input id="dia-relatorio" class="campo" type="date" aria-label="Dia"><button id="botao-nota-dia" class="botao botao-principal" type="button">Abrir em PDF</button><button id="botao-imprimir-dia" class="botao botao-secundario" type="button">Imprimir</button></div>
         </div>
         <p id="relatorio-nota" class="mensagem alerta" role="status" hidden></p>
+        <p id="relatorio-periodo" class="fraco periodo-dia" hidden></p>
+        <div id="dono-dias" class="cartao" hidden>
+          <div class="tabela-rolagem">
+            <table class="tabela tabela-dias">
+              <thead><tr><th>Dia</th><th class="num">Pedidos</th><th class="num">Vendas pagas</th><th class="num">Total</th><th></th></tr></thead>
+              <tbody id="lista-dias"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="dono-fechamentos" class="cartao" hidden>
           <div class="tabela-rolagem">
             <table class="tabela">
@@ -344,7 +380,7 @@
           <div class="cartao">
             <div class="tabela-rolagem">
               <table class="tabela tabela-dia">
-                <thead><tr><th>Pedido</th><th>Cliente e vendedor</th><th>Itens</th><th class="num">Total</th></tr></thead>
+                <thead><tr><th>Pedido</th><th>Cliente e responsáveis</th><th>Itens</th><th class="num">Total</th></tr></thead>
                 <tbody id="relatorio-pedidos"></tbody>
               </table>
             </div>

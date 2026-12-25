@@ -317,6 +317,19 @@ function desenharConversas() {
   if (aberta) tentar(carregarConversa); else fecharConversa();
 }
 
+// verde = normal, amarela = só responde por áudio, vermelha = o robô e o cliente não se entendem
+const PRIORIDADES = { verde: ["ok", "Normal"], amarela: ["alerta", "Prioridade média"], vermelha: ["perigo", "Prioridade alta"] };
+function esperaDesde(em) {
+  const min = Math.max(0, Math.floor((Date.now() - em) / 60000));
+  if (min < 1) return "esperando agora";
+  return `espera há ${min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : contagem(Math.floor(min / 1440), "dia", "dias")}`;
+}
+function seloDaEspera(c) {
+  const [cor, nome] = PRIORIDADES[c.prioridade] || PRIORIDADES.verde;
+  return el("span", { class: `etiqueta ${cor}` }, icone(c.prioridade === "vermelha" ? "triangle-alert" : c.prioridade === "amarela" ? "mic" : "hand", "p"), `${nome}, ${esperaDesde(c.atencao_em || c.atualizado_em)}`);
+}
+setInterval(() => { if (tela === "conversas" && conversas && conversas.some((c) => c.atencao)) { desenharLista(); if (conversa && conversa.atencao && quadro) desenharConversa(); } }, 60000);
+
 // A busca e os filtros são montados uma vez; mensagem nova troca só as conversas, sem tirar quem está digitando.
 function montarLista(lista) {
   const busca = el("input", { class: "campo", type: "search", placeholder: "Nome ou telefone", "aria-label": "Procurar conversa", autocomplete: "off", value: procura });
@@ -348,7 +361,7 @@ function desenharLista() {
   const rolagem = lista.scrollTop;
   itens.replaceChildren(...visiveis.map((c) => el("button", { type: "button", class: "lista-item", "aria-current": String(c.id === aberta), onclick: () => abrirConversa(c.id) },
     el("span", { class: "meio" }, el("strong", {}, nomeDe(c)), el("span", { class: "fraco previa" }, (c.ultima || "").replace(/\*/g, "").replace(/\s+/g, " ")),
-      c.atencao ? el("span", { class: "etiqueta alerta" }, icone("hand", "p"), c.atencao)
+      c.atencao ? [seloDaEspera(c), el("span", { class: "fraco motivo" }, c.atencao)]
         : c.modo === "robo" ? null : el("span", { class: "etiqueta" }, icone("user-round", "p"), c.modo === "humano" ? `Com ${c.responsavel === eu.nome ? "você" : c.responsavel || "a equipe"}` : "Robô desligado aqui")),
     el("span", { class: "ponta" }, el("span", { class: "fraco num" }, haQuanto(c.atualizado_em)), c.nao_lidas ? el("span", { class: "contador", "aria-label": `${c.nao_lidas} não lidas` }, String(c.nao_lidas)) : null))));
   if (!visiveis.length) itens.append(el("div", { class: "vazio" }, icone(texto ? "search" : "circle-check"), el("p", {}, texto ? "Nenhuma conversa com esse nome ou telefone." : filtro === "chamam" ? "Ninguém esperando agora." : "Você não está atendendo ninguém. Abra uma conversa e toque em Assumir.")));
@@ -423,6 +436,7 @@ function montarQuadro(c) {
   });
   const q = {
     id: c.id, topo: el("header", { class: "topo" }), acao: el("div", { class: "agora" }), abas: el("div", { class: "abas" }), corpo: el("div"),
+    urgente: el("p", { class: "nota alerta so-audio", role: "status", hidden: true }, icone("mic"), el("span")),
     mensagens: el("div", { class: "mensagens", role: "log", "aria-label": "Mensagens" }), pedido: el("aside", { class: "pedido-lado", "aria-label": "Pedido" }), novo: true,
   };
   const m = q.mensagens;
@@ -442,7 +456,7 @@ function montarQuadro(c) {
   }
   q.corpo.append(el("div", { class: "papo" }, teste ? el("p", { class: "dica-teste" }, "Aqui você é o cliente. Nada sai para o WhatsApp.") : null,
     el("div", { class: "rolo" }, q.mensagens, descer), el("div", { class: "escrever" }, audio, campo, enviar)), q.pedido);
-  document.getElementById("conversa").replaceChildren(q.topo, q.abas, q.acao, q.corpo);
+  document.getElementById("conversa").replaceChildren(q.topo, q.abas, q.acao, q.urgente, q.corpo);
   return q;
 }
 
@@ -481,15 +495,18 @@ function desenharConversa() {
   };
   // os mesmos botões: no computador ficam no alto; no telefone, numa linha só deles, com o nome escrito
   const acoes = () => [
+    c.modo === "humano" && !c.responsavel && !teste ? botao([icone("hand", "p"), "Assumir"], mudarModo("humano", "Agora é com você. O robô está pausado aqui."), "principal") : null,
     c.modo !== "robo" ? botaoIcone("bot", "Devolver para o robô", mudarModo("robo", "O robô voltou a atender aqui."))
       : teste ? null : botao([icone("hand", "p"), "Assumir"], mudarModo("humano", "Agora é com você. O robô está pausado aqui."), c.atencao ? "principal" : ""),
-    !teste && c.mensagens.length && !c.pedido && (c.modo === "humano" || c.atencao) ? botao([icone("check", "p"), "Concluir"], concluir, c.modo === "humano" ? "principal" : "") : null,
+    !teste && c.mensagens.length && !c.pedido && (c.modo === "humano" || c.atencao) ? botao([icone("check", "p"), "Concluir"], concluir, c.modo === "humano" && c.responsavel ? "principal" : "") : null,
   ].filter(Boolean);
   q.topo.replaceChildren(...[botaoIcone("arrow-left", "Voltar", voltar, "vazado voltar"),
-    el("div", { class: "cresce" }, el("h1", {}, teste ? "Teste do robô" : nomeDe(c)), el("p", { class: "fraco" }, el("span", { class: "no-pc" }, estado), el("span", { class: "no-cel" }, telefone(c.telefone) || (teste ? estado : "")))),
+    el("div", { class: "cresce" }, el("h1", {}, teste ? "Teste do robô" : nomeDe(c)), el("p", { class: "fraco" }, el("span", { class: "no-pc" }, c.atencao && !teste ? [seloDaEspera(c), " "] : null, estado), el("span", { class: "no-cel" }, telefone(c.telefone) || (teste ? estado : "")))),
     ligar(c.telefone, nomeDe(c)), el("div", { class: "linha no-pc" }, acoes())].filter(Boolean));
-  q.acao.replaceChildren(el("span", { class: `cresce${c.atencao ? " chama" : ""}` }, estado), ...acoes());
+  q.acao.replaceChildren(el("span", { class: `cresce${c.atencao ? " chama" : ""}` }, c.atencao && !teste ? seloDaEspera(c) : null, c.atencao && !teste ? el("span", { class: "motivo" }, estado) : estado), ...acoes());
   q.acao.hidden = teste && c.modo === "robo";
+  q.urgente.hidden = c.prioridade === "verde" && !(c.soAudio && c.modo === "humano");
+  q.urgente.lastChild.textContent = c.soAudio ? "Esta pessoa só manda áudio e pode não saber ler. Responda por áudio no WhatsApp da loja, ou ligue." : "O robô não conseguiu entender esta pessoa. Leia a conversa, ou ligue para ela.";
 
   const aba = (nome, texto) => el("button", { type: "button", "aria-pressed": String(lado === nome), onclick: () => mostrarLado(nome) }, texto);
   q.abas.replaceChildren(aba("papo", "Conversa"), aba("pedido", c.itens.length || c.pedido ? `Pedido · ${reais(c.pedido ? c.pedido.subtotal_centavos : c.total)}` : "Pedido"));
@@ -509,7 +526,7 @@ function desenharConversa() {
 }
 
 const ETAPAS = {
-  livre: "Sem pedido em andamento", duvida: "O robô perguntou qual produto é", quantidade: "O robô perguntou a quantidade", embalagem: "O robô perguntou se é fardo ou unidade", mais: "O robô perguntou se é só isso",
+  livre: "Sem pedido em andamento", duvida: "O robô perguntou qual produto é", quantidade: "O robô perguntou a quantidade", embalagem: "O robô perguntou se é fardo ou unidade", mais: "O robô mandou a lista e perguntou se está certa",
   entrega: "O robô perguntou se é entrega ou retirada", telefone: "O robô pediu o telefone", endereco: "O robô pediu o endereço", nome: "O robô pediu o nome", pagamento: "O robô perguntou o pagamento",
   revisao: "Confira e envie o orçamento", confirmar: "Esperando o cliente dizer SIM", aguardando: "Pedido confirmado pelo cliente",
 };
@@ -575,7 +592,8 @@ function partesDoPedido(c) {
     }), 200);
   });
 
-  const enviar = botao([icone("send-horizontal", "p"), "Enviar orçamento"], async () => { await gravando; await pedir(rota(c.id, "orcamento"), {}); mostrarLado("papo"); aviso("Orçamento enviado."); await carregarConversa(); }, "principal inteiro");
+  const enviar = botao([icone("send-horizontal", "p"), "Enviar orçamento"], async () => {
+    await gravando; await pedir(rota(c.id, "orcamento"), {}); mostrarLado("papo"); aviso("Orçamento enviado."); await carregarConversa(); }, "principal inteiro");
   const comercio = el("input", { type: "checkbox", checked: c.comercio });
   comercio.addEventListener("change", () => tentar(async () => { await pedir(rota(c.id, "comercio"), { comercio: comercio.checked }); comercio.blur(); await carregarConversa(); }));
   const ignorar = c.modo === "ignorar" || c.canal === "teste" ? null : botao("Não atender este contato", async () => {
@@ -612,7 +630,7 @@ function cartaoPedido(p, comConversa = true) {
     e.tipo ? el("div", { class: "detalhes" },
       el("p", {}, icone(e.tipo === "entrega" ? "truck" : "store"), e.tipo === "entrega"
         ? el("a", { href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.endereco)}`, target: "_blank", rel: "noreferrer", title: "Abrir no mapa" }, e.endereco) : "Vai retirar na loja"),
-      el("p", {}, icone("banknote"), `${pagamento}${e.troco_para_centavos ? `, troco para ${reais(e.troco_para_centavos)}` : ""}`)) : null,
+      el("p", {}, icone("banknote"), pagamento ? `${pagamento}${e.troco_para_centavos ? `, troco para ${reais(e.troco_para_centavos)}` : ""}` : el("strong", {}, "Pergunte a forma de pagamento"))) : null,
     esperandoLoja && e.tipo === "entrega" ? el("label", { class: "rotulo" }, "Taxa de entrega (R$)", taxa) : null,
     el("div", {}, !esperandoLoja && p.taxa_centavos ? el("p", { class: "fraco" }, `Com taxa de entrega de ${reais(p.taxa_centavos)}`) : null,
       el("div", { class: "total" }, el("span", {}, esperandoLoja && e.tipo === "entrega" ? "Produtos" : "Total"), el("span", { class: "num" }, reais(p.subtotal_centavos + (esperandoLoja ? 0 : p.taxa_centavos || 0))))),

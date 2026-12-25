@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS pedidos (
   situacao TEXT NOT NULL, quem TEXT, no_programa INTEGER NOT NULL DEFAULT 0, criado_em INTEGER NOT NULL, decidido_em INTEGER);
 `;
 
+const SO_AUDIO = "(EXISTS (SELECT 1 FROM mensagens a WHERE a.conversa_id = c.id AND a.autor = 'cliente' AND a.tipo = 'audio') AND NOT EXISTS (SELECT 1 FROM mensagens t WHERE t.conversa_id = c.id AND t.autor = 'cliente' AND t.tipo = 'texto'))";
+
 class Banco {
   constructor(arquivo) {
     if (arquivo !== ":memory:") fs.mkdirSync(path.dirname(arquivo), { recursive: true });
@@ -32,8 +34,15 @@ class Banco {
     this.db.exec(TABELAS);
     // quem já usava: a coluna é nova e "atendente" passou a se chamar "vendedor"
     if (!this.db.prepare("PRAGMA table_info(conversas)").all().some((c) => c.name === "responsavel")) this.db.exec("ALTER TABLE conversas ADD COLUMN responsavel TEXT");
+    this.coluna("conversas", "prioridade", "TEXT NOT NULL DEFAULT 'verde'");      // verde, amarela ou vermelha
+    this.coluna("conversas", "atencao_em", "INTEGER");                             // desde quando espera uma pessoa
+    this.coluna("pedidos", "atendente", "TEXT");                                   // quem conversou (quem aprovou fica em "quem")
     this.db.exec("UPDATE usuarios SET papel = 'vendedor' WHERE papel = 'atendente'");
     this.consultas = new Map();
+  }
+
+  coluna(tabela, nome, tipo) {
+    if (!this.db.prepare(`PRAGMA table_info(${tabela})`).all().some((c) => c.name === nome)) this.db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${nome} ${tipo}`);
   }
 
   sql(texto) {
@@ -67,18 +76,24 @@ class Banco {
   }
 
   mudarConversa(id, mudancas) {
-    const permitidas = ["modo", "pausado_ate", "atencao", "responsavel", "comercio", "nao_lidas", "estado", "atualizado_em"];
+    const permitidas = ["modo", "pausado_ate", "atencao", "prioridade", "responsavel", "comercio", "nao_lidas", "estado", "atualizado_em"];
     for (const [chave, valor] of Object.entries(mudancas)) {
       if (!permitidas.includes(chave)) throw new Error(`Campo inválido: ${chave}`);
       const v = chave === "estado" ? JSON.stringify(valor) : typeof valor === "boolean" ? Number(valor) : valor;
       this.sql(`UPDATE conversas SET ${chave} = ? WHERE id = ?`).run(v, id);
+      // o relógio da espera começa quando alguém passa a ser chamado e não reinicia se o motivo mudar
+      if (chave === "atencao") this.sql("UPDATE conversas SET atencao_em = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(atencao_em, ?) END WHERE id = ?").run(v, Date.now(), id);
     }
   }
 
+  // Só mandou áudio até hoje, nunca escreveu: pode não saber ler nem escrever. Escreveu uma vez, deixa de valer.
+  soAudio(id) { return Boolean(this.sql(`SELECT ${SO_AUDIO} AS sim FROM conversas c WHERE c.id = ?`).get(id)?.sim); }
+
   listarConversas() {
-    return this.sql(`SELECT c.id, c.canal, c.nome, c.telefone, c.modo, c.atencao, c.responsavel, c.nao_lidas, c.atualizado_em,
+    return this.sql(`SELECT ${SO_AUDIO} AS so_audio, c.id, c.canal, c.nome, c.telefone, c.modo, c.atencao, c.atencao_em, c.prioridade, c.responsavel, c.nao_lidas, c.atualizado_em,
       (SELECT texto FROM mensagens m WHERE m.conversa_id = c.id ORDER BY m.id DESC LIMIT 1) AS ultima
-      FROM conversas c ORDER BY (c.atencao IS NOT NULL) DESC, c.atualizado_em DESC LIMIT 200`).all();
+      FROM conversas c ORDER BY (c.atencao IS NOT NULL) DESC,
+      CASE WHEN c.atencao IS NULL THEN 3 WHEN c.prioridade = 'vermelha' THEN 0 WHEN c.prioridade = 'amarela' THEN 1 ELSE 2 END, c.atencao_em, c.atualizado_em DESC LIMIT 200`).all();
   }
 
   // ---------- mensagens ----------
@@ -127,9 +142,9 @@ class Banco {
   pedido(id) { return this.lerPedido(this.sql("SELECT * FROM pedidos WHERE id = ?").get(id)); }
 
   // Só decide pedido que ainda está aguardando: dois celulares clicando juntos não aprovam duas vezes.
-  decidirPedido(id, situacao, quem, taxa) {
-    const r = this.sql(`UPDATE pedidos SET situacao = ?, quem = ?, taxa_centavos = ?, decidido_em = ? WHERE id = ? AND situacao = 'aguardando'`)
-      .run(situacao, quem, taxa, Date.now(), id);
+  decidirPedido(id, situacao, quem, taxa, atendente = null) {
+    const r = this.sql(`UPDATE pedidos SET situacao = ?, quem = ?, taxa_centavos = ?, atendente = ?, decidido_em = ? WHERE id = ? AND situacao = 'aguardando'`)
+      .run(situacao, quem, taxa, atendente, Date.now(), id);
     return r.changes === 1;
   }
 

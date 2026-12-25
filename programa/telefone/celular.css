@@ -1,0 +1,124 @@
+/* As telas do programa no telefone. style.css continua valendo; aqui só o que muda em tela pequena. */
+.no-telefone .botao-recolher, .no-telefone .versao-programa { display: none; }
+.no-telefone a.botao { text-decoration: none; }
+.bloqueio { position: fixed; inset: 0; z-index: 100; display: grid; align-content: center; gap: 12px; padding: 28px; background: var(--fundo); }
+.bloqueio p { font-size: 17px; color: var(--texto-2); }
+
+@media (max-width: 900px) {
+  :root { --largura-lateral: 0px; --barra: calc(62px + env(safe-area-inset-bottom)); }
+  body { display: block; font-size: 16px; }
+
+  /* a barra lateral vira um menu embaixo, ao alcance do polegar */
+  .lateral { position: fixed; z-index: 40; inset: auto 0 0; height: var(--barra); padding: 4px 6px env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--borda); }
+  .marca, .lateral-rodape { display: none; }
+  .nav { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .nav button { flex: 1 0 66px; flex-direction: column; justify-content: center; gap: 2px; height: 54px; padding: 0 4px; font-size: 11.5px; white-space: nowrap; }
+  .nav button.ativa::before { display: none; }
+  .nav .contador, .nav .ponto-novo { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
+  body[data-tela="inicio"] .lateral { display: none; }
+
+  .conteudo { height: 100dvh; padding: 0 14px calc(var(--barra) + 20px); }
+  body[data-tela="inicio"] .conteudo { padding-top: 28px; }
+  .conteudo-interno { padding-top: 12px; }
+  .quem-usa, body[data-tela="chatbot"] .quem-usa { position: sticky; top: 0; z-index: 30; width: auto; margin: -12px -14px 12px; padding: 9px 14px; border-radius: 0; font-size: 14.5px; }
+  body[data-tela="chatbot"] .quem-usa { margin: 0 0 12px; }
+  .tipo-venda, body[data-tela="chatbot"] .tipo-venda { width: 100%; margin: 0 0 14px; }
+  .tipo-venda button { flex: 1 1 auto; min-width: 0; padding: 0 6px; height: 40px; font-size: 14px; }
+  .segmentado { max-width: 100%; }
+  .segmentado button { min-height: 40px; }
+
+  /* uma coluna */
+  #tela-consulta, .televendas, .inicio-principais, .caixa-filtros { grid-template-columns: minmax(0, 1fr); }
+  .painel-orcamento, .pedidos-do-dia { position: static; max-height: none; }
+  .painel-orcamento { scroll-margin-top: 56px; }
+  .itens { min-height: 0; }
+  .grade > * { grid-column: 1 / -1 !important; }
+  .cabecalho-tela { flex-wrap: wrap; gap: 12px; }
+  .cabecalho-tela .acoes { margin-left: 0; flex-wrap: wrap; }
+  .linha-busca { flex-wrap: wrap; }
+  .linha-busca .busca { flex-basis: 100%; }
+  .botao-lista { height: 48px; width: 100%; justify-content: center; }
+  .busca-atalho { display: none; }
+  .linha-config { flex-wrap: wrap; }
+  .linha-config > div:first-child { flex-basis: 100%; }
+  .linha-config .campo { width: 100% !important; }
+  .barra-filtros { flex-wrap: wrap; }
+
+  /* pedidos do caixa e do galpão: os botões descem e ocupam a largura */
+  .caixa-item, .galpao-item { flex-direction: column; align-items: stretch; gap: 14px; padding: 16px; }
+  .galpao-item .caixa-dados { flex: none; }
+  .caixa-acoes, .galpao-item .caixa-acoes { margin: 0; justify-items: stretch; }
+  .caixa-acoes .botao { justify-content: center; min-height: 48px; }
+  .caixa-acoes .botao-link { min-height: 44px; }
+
+  /* menos de 16px faz o iPhone dar zoom ao tocar no campo */
+  .campo, .busca-campo, .qtd input, .tabela-lista .campo { font-size: 16px; }
+  .botao, .campo { min-height: 44px; }
+  .item .qtd { height: 44px; }
+  .item .qtd button, .qtd button { width: 44px; }
+
+  .ver-orcamento:not([hidden]) { display: flex; justify-content: center; position: sticky; bottom: 10px; z-index: 20; width: 100%; min-height: 50px; margin-top: 14px; }
+
+  dialog.modal, dialog.modal.larga, dialog.modal.muito-larga { width: calc(100vw - 20px); max-width: none; max-height: calc(100dvh - 20px); }
+  .modal-cabecalho, .modal-corpo, .modal-rodape { padding-left: 16px; padding-right: 16px; }
+  .modal-rodape { flex-wrap: wrap; }
+  .modal-rodape .botao { flex: 1 1 auto; justify-content: center; }
+  .aviso { left: 50%; bottom: calc(var(--barra) + 12px); width: calc(100% - 28px); }
+
+  /* preços do produto: nome e preço em cima, quantidade e subtotal embaixo */
+  .linhas-cabecalho { display: none; }
+  .linha-modalidade { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px 16px; }
+  .linha-modalidade > :nth-child(2) { text-align: right; }
+  .item > :nth-child(2) { justify-self: end; }
+  .conta > :last-child { white-space: nowrap; }
+  .linha-modalidade .qtd { justify-self: start; }
+  .pilha { grid-template-columns: minmax(0, 1fr); }
+  .faixa, .cartao-titulo { flex-wrap: wrap; height: auto; }
+
+  /* lista conferida: cada linha vira um bloco, sem rolar para o lado */
+  .tabela-lista thead { display: none; }
+  .tabela-lista, .tabela-lista tbody { display: block; }
+  .tabela-lista tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border-bottom: 1px solid var(--borda); }
+  .tabela-lista td { padding: 0; border: 0; width: auto !important; }
+  .tabela-lista td:has(select) { flex: 1 1 100%; }
+  .tabela-lista .lista-produto, .tabela-lista .lista-modalidade { min-width: 0; width: 100%; }
+}
+
+/* câmera como leitor de código de barras */
+.ler-codigo { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); background: var(--superficie); color: var(--texto-2); cursor: pointer; }
+.ler-codigo:focus-within { outline: 2px solid var(--destaque); outline-offset: 2px; }
+.ler-codigo input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.busca > .ler-codigo { position: absolute; right: 3px; top: 50%; translate: 0 -50%; border: 0; background: none; }
+.busca.linha-codigo > .ler-codigo { position: static; translate: none; border: 1px solid var(--borda-forte); }
+.com-camera { padding-right: 52px; }
+
+/* o WhatsApp dentro da própria aba */
+.painel-telefone { position: relative; display: grid; gap: 14px; align-content: center; justify-items: center; width: 100%; height: 100%; }
+.painel-telefone iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+body[data-tela="chatbot"] #chatbot-aviso { padding: 0; align-content: stretch; justify-items: stretch; }
+@media (max-width: 900px) {
+  /* pedidos do dia: cada um vira um bloco, com o valor e a nota ao lado */
+  .parte-dono { display: flex; width: 100%; }
+  .parte-dono button { flex: 1; min-height: 48px; padding: 4px 6px; font-size: 14px; line-height: 1.2; }
+  .tabela-dias th:nth-child(2), .tabela-dias td:nth-child(2) { display: none; }
+  .tabela-dias th:nth-child(3), .tabela-dias td:nth-child(3) { white-space: normal; }
+  .tabela-dias { min-width: 0; }
+  .tabela-dias :is(th, td) { padding-inline: 10px; }
+  .tabela-dias .tabela-vazia td { white-space: normal; }
+  .tabela-dia thead { display: none; }
+  .tabela-dia, .tabela-dia tbody { display: block; }
+  .tabela-dia tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px; border-bottom: 1px solid var(--borda); }
+  .tabela-dia tr:last-child { border-bottom: 0; }
+  .tabela-dia td { padding: 0; border: 0; }
+  .tabela-dia td:nth-child(2), .tabela-dia td:nth-child(3), .tabela-dia .tabela-vazia td { grid-column: 1 / -1; }
+  .tabela-dia td:nth-child(4) { grid-area: 1 / 2; }
+  .parecido { flex-wrap: wrap; }
+  .parecido-acoes .botao-link { min-height: 44px; }
+  .estoque-linha { grid-template-columns: minmax(0, 1fr) auto; }
+  .estoque-acoes { grid-column: 1 / -1; }
+  .estoque-acoes .botao { flex: 1; justify-content: center; }
+  body[data-tela="chatbot"] .conteudo { padding: 0 0 var(--barra); }
+  body[data-tela="chatbot"] .conteudo-interno { padding: 0; }
+  body[data-tela="chatbot"] .quem-usa { margin: 0; }
+  body[data-tela="chatbot"] .tipo-venda { width: calc(100% - 28px); margin: 8px 14px; }
+}

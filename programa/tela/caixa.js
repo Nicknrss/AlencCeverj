@@ -27,10 +27,12 @@ function mostrarMenu() {
   if (!carrinho.length) vendaDireta = caixaSoRecebe();
   else if (vendaDireta && abre("consulta") && !abre("caixa")) { vendaDireta = false; atendente = vendedorDaqui(); }      // saiu do Caixa e foi vender
   desenharOrcamento();
+  mostrarQuemEsta();
 }
 
 async function sairDaPessoa() {
   pessoa = null;
+  esquecerPainel();
   await window.loja.sairDaPessoa();
   mostrarMenu();
   mostrarQuemUsa();
@@ -75,6 +77,15 @@ async function trocarVendedor() {
 async function voltarAoInicio() {
   pessoa = await window.loja.voltarAoInicio();
   mostrarQuemUsa();
+}
+
+const PARTES = { consulta: "Vendas", televendas: "Vendas", chatbot: "Vendas", meus: "Vendas", caixa: "Caixa", galpao: "Galpão", relatorio: "Área do dono", historico: "Histórico", estoque: "Estoque", produtos: "Produtos", configuracoes: "Configurações" };
+
+// Em todas as telas: quem está neste computador ou telefone, e em qual parte
+function mostrarQuemEsta() {
+  const caixa = document.getElementById("quem-usa");
+  caixa.hidden = !pessoa || telaAtual === "inicio";
+  if (!caixa.hidden) substituir(caixa, icone("pessoa"), el("strong", {}, pessoa.nome), el("span", {}, [...new Set([pessoa.cargo, PARTES[telaAtual === "consulta" && document.body.dataset.direta ? "caixa" : telaAtual]])].filter(Boolean).join(" · ")));
 }
 
 function mostrarQuemUsa() {
@@ -182,13 +193,13 @@ function desenharCaixaAberto({ abertura, operador, ausentes, trocas, movimentos,
     ...trocas.map((t) => ({ em: t.em, nome: `${t.para.nome} assumiu o caixa`, texto: t.motivo === "Voltou" ? "Voltou" : `${t.de.nome}: ${t.motivo.toLowerCase()}` })),
     ...movimentos.map((m) => ({ em: m.em, nome: MOVIMENTOS[m.tipo].nome, valor: m.tipo === "suprimento" ? m.centavos : -m.centavos, texto: [m.motivo, m.quem].filter(Boolean).join(" · ") }))].sort((a, b) => b.em.localeCompare(a.em));
   substituir(document.getElementById("caixa-recebidos"), abertura ? [
-    el("p", { class: "fraco pequeno caixa-totais" }, `Aberto às ${formatarHora(abertura.em)} por ${abertura.quem}, com ${formatarReais(abertura.centavos)}. `, el("button", { type: "button", class: "botao-link", onclick: comAviso(async () => { await window.loja.imprimirAbertura(); aviso("Nota de abertura impressa."); }) }, "Imprimir a nota")),
-    operador ? el("div", { class: "atendente caixa-operador" }, el("span", {}, "No caixa: ", el("strong", {}, operador.nome)), el("button", { type: "button", class: "botao-link", onclick: comAviso(() => trocarUsuario({ euMesmo: operador.codigo !== pessoa.codigo })) }, operador.codigo === pessoa.codigo ? "Trocar usuário" : "Assumir o caixa")) : null,
+    el("p", { class: "fraco pequeno caixa-totais" }, `Aberto às ${formatarHora(abertura.em)} por ${abertura.quem}, com ${formatarReais(abertura.centavos)}. `, NO_TELEFONE ? null : el("button", { type: "button", class: "botao-link", onclick: comAviso(async () => { await window.loja.imprimirAbertura(); aviso("Nota de abertura impressa."); }) }, "Imprimir a nota")),
+    operador ? el("div", { class: "atendente caixa-operador" }, el("span", {}, "No caixa: ", el("strong", {}, operador.nome)), window.loja.telefone ? null : el("button", { type: "button", class: "botao-link", onclick: comAviso(() => trocarUsuario({ euMesmo: operador.codigo !== pessoa.codigo })) }, operador.codigo === pessoa.codigo ? "Trocar usuário" : "Assumir o caixa")) : null,
     ausentes.map((a) => el("p", { class: "fraco pequeno caixa-totais" }, `${a.quem.nome} saiu às ${formatarHora(a.de)}: ${a.motivo.toLowerCase()}, ${duracao(minutosDesde(a.de))}.`)),
     el("div", { class: "caixa-movimentos" }, Object.entries(MOVIMENTOS).map(([tipo, m]) => el("button", { type: "button", class: "botao botao-secundario", title: m.texto, onclick: comAviso(() => movimentarCaixa(tipo)) }, m.nome))),
     linhas.length ? linhas.map((l) => el("article", { class: "pedido" },
       el("div", { class: "pedido-topo" }, el("strong", {}, l.nome), l.valor === undefined ? null : el("strong", {}, formatarReais(l.valor))),
-      el("div", { class: "pedido-linha fraco pequeno" }, el("span", {}, `${formatarHora(l.em)} · ${l.texto}`), l.uid ? botaoImprimirCaixa(l.uid, "botao-link", "Imprimir") : null))) : el("p", { class: "fraco vazio-pedidos" }, "Nada recebido ainda."),
+      el("div", { class: "pedido-linha fraco pequeno" }, el("span", {}, `${formatarHora(l.em)} · ${l.texto}`), l.uid && NO_TELEFONE ? botaoNota(l.uid) : l.uid ? botaoImprimirCaixa(l.uid, "botao-link", "Imprimir") : null))) : el("p", { class: "fraco vazio-pedidos" }, "Nada recebido ainda."),
   ] : el("div", { class: "vazio-pedidos caixa-fechado" }, el("p", {}, "Para receber, abra o caixa e diga quanto dinheiro há na gaveta."), el("button", { type: "button", class: "botao botao-principal", onclick: comAviso(abrirCaixa) }, "Abrir o caixa")));
 }
 
@@ -214,15 +225,17 @@ function detalhesDaLinha({ orcamento: o }) {
   return [formatarData(o.criado_em), quem, outro].filter(Boolean).join(" · ");
 }
 
+const nomeDeQuemSepara = (l) => (l.separacao && l.separacao.quem ? l.separacao.quem.nome : "galpão");
+
 function cartaoDoCaixa(linha) {
   const o = linha.orcamento;
-  const [cor, separacao] = linha.correcao ? ["alerta", "O galpão está corrigindo"] : { separando: ["alerta", "Em separação"], pronto: ["ok", "Separado"] }[linha.separacao && linha.separacao.estado] || ["", "Aguardando o galpão"];
+  const [cor, separacao] = linha.correcao ? ["alerta", "O galpão está corrigindo"] : { separando: ["alerta", `Separando: ${nomeDeQuemSepara(linha)}`], pronto: ["ok", `Separado por ${nomeDeQuemSepara(linha)}`] }[linha.separacao && linha.separacao.estado] || ["", "Aguardando o galpão"];
   return el("article", { class: "cartao caixa-item" },
     el("div", { class: "caixa-dados" },
       el("div", { class: "caixa-nome" }, el("strong", { class: "codigo-orcamento" }, o.codigo || `nº ${o.id}`), origemDaLinha(linha), el("strong", { class: "caixa-cliente" }, o.cliente || "Sem nome"),
         o.versao > 1 ? el("span", { class: "etiqueta destaque" }, "Corrigido") : null, o.galpao ? el("span", { class: `etiqueta ${cor}` }, separacao) : null),
       el("p", {}, o.itens.map((i) => `${i.quantidade}× ${i.nome} (${i.descricao_modalidade})`).join(", ")),
-      el("p", { class: "fraco pequeno" }, [detalhesDaLinha(linha), o.entrega ? `vai pagar em ${NOME_FORMA[o.entrega.pagamento].toLowerCase()}` : ""].filter(Boolean).join(" · "))),
+      el("p", { class: "fraco pequeno" }, [detalhesDaLinha(linha), !o.entrega ? "" : o.entrega.pagamento ? `vai pagar em ${NOME_FORMA[o.entrega.pagamento].toLowerCase()}` : "perguntar a forma de pagamento"].filter(Boolean).join(" · "))),
     el("div", { class: "caixa-acoes" }, el("strong", { class: "caixa-valor" }, formatarReais(o.total_centavos)),
       el("button", { type: "button", class: "botao botao-principal", onclick: comAviso(() => receberOrcamento(linha)) }, "Receber"),
       el("button", { type: "button", class: "botao-link", onclick: () => tirarDaFila(linha) }, "Tirar da fila")));
@@ -231,7 +244,8 @@ function cartaoDoCaixa(linha) {
 async function receberOrcamento(linha) {
   if (!(await garantirCaixaAberto())) return;
   const o = linha.orcamento;
-  let forma = o.entrega ? o.entrega.pagamento : null;
+  let forma = (o.entrega && o.entrega.pagamento) || null;
+  let comNota = !NO_TELEFONE && Boolean(preferenciasTela.impressoraCupom && preferenciasTela.imprimirAoGerar);      // só o que já vem marcado
   const valor = el("input", { class: "campo campo-dinheiro", type: "text", inputMode: "decimal", maxLength: 12, autocomplete: "off", placeholder: reaisParaCampo(o.total_centavos / 100) });
   const troco = el("div", { class: "conta caixa-troco", role: "status" });
   const campoValor = rotulo("Valor que a pessoa entregou (R$)", valor, { classe: "c6", dica: "Deixe vazio se for o valor certo." });
@@ -253,7 +267,8 @@ async function receberOrcamento(linha) {
         o.desconto ? conta(`Desconto, autorizado por ${o.desconto.autorizado_por}`, -o.desconto.centavos) : null,
         o.entrega && o.entrega.taxa_centavos ? conta("Taxa de entrega", o.entrega.taxa_centavos) : null,
         el("div", { class: "total" }, el("span", {}, "Total"), el("strong", {}, formatarReais(o.total_centavos)))),
-      el("div", { class: "grade" }, el("div", { class: "rotulo c6" }, el("span", {}, "Como a pessoa pagou?"), segmentado(FORMAS, forma, (v) => { forma = v; atualizar(); if (v === "dinheiro") valor.focus(); })), campoValor),
+      el("div", { class: "grade" }, el("div", { class: "rotulo c6" }, el("span", {}, "Como a pessoa pagou?"), segmentado(FORMAS, forma, (v) => { forma = v; atualizar(); if (v === "dinheiro") valor.focus(); })), campoValor,
+        NO_TELEFONE ? el("p", { class: "c6 fraco pequeno" }, "A nota fica guardada e aparece no fechamento do dono.") : el("div", { class: "rotulo c6" }, el("span", {}, "Imprimir a nota?"), segmentado([{ valor: true, texto: "Sim" }, { valor: false, texto: "Não" }], comNota, (v) => { comNota = v; }))),
       troco),
     acoes: [{ texto: "Voltar" }, {
       texto: "Confirmar recebimento", principal: true, textoEsperando: "Recebendo…",
@@ -265,7 +280,7 @@ async function receberOrcamento(linha) {
         const { troco_centavos: t } = pronto.recebimento;
         aviso(`Recebido: ${formatarReais(o.total_centavos)} em ${NOME_FORMA[forma].toLowerCase()}${t ? `. Troco: ${formatarReais(t)}` : ""}.`);
         await atualizarCaixa();
-        if (preferenciasTela.impressoraCupom && preferenciasTela.imprimirAoGerar) await window.loja.imprimirDoCaixa(linha.uid).catch((erro) => aviso(`Recebido, mas não imprimiu: ${erroDoPrograma(erro)}`, true));
+        if (comNota) await window.loja.imprimirDoCaixa(linha.uid).catch((erro) => aviso(`Recebido, mas não imprimiu: ${erroDoPrograma(erro)}`, true));
       },
     }],
   });

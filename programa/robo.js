@@ -4,6 +4,8 @@
 
 "use strict";
 
+const { temCargo, PROPRIETARIO } = require("./seguranca.js");
+
 function limparEndereco(texto) {
   let url;
   try { url = new URL(String(texto || "").trim()); } catch { throw new Error("Endereço do robô inválido. Exemplo: http://192.168.0.10:3210"); }
@@ -33,7 +35,10 @@ class RoboWhatsapp {
     if (resposta.status === 401) throw new Error("O robô não aceitou a chave. Copie de novo em Ajustes, no painel do robô.");
     if (recusas.includes(resposta.status)) return null;
     if (resposta.status === 404) throw new Error("O computador do chatbot está com uma versão antiga do programa. Atualize lá.");
-    if (!resposta.ok) throw new Error(`O robô respondeu com erro (${resposta.status}).`);
+    if (!resposta.ok) {
+      const { erro } = resposta.status === 400 ? await resposta.json().catch(() => ({})) : {};      // 400: o motivo já vem escrito para a pessoa
+      throw new Error(erro || `O robô respondeu com erro (${resposta.status}).`);
+    }
     return resposta.json();
   }
 
@@ -47,8 +52,9 @@ class RoboWhatsapp {
 
   filaDoCaixa() { return this.lerFila("/programa/caixa"); }
 
-  // tudo o que a loja fez entre dois horários (ms)
-  filaDoPeriodo(de, ate) { return this.lerFila(`/programa/caixa/periodo/${de}/${ate}`); }
+  // relatório de um dia (00:00 às 23:59) e a lista dos que já fecharam
+  async relatorioDoDia(dia) { return (await this.pedir(`/programa/caixa/dia/${dia}`)).relatorio; }
+  async diasFechados() { return (await this.pedir("/programa/caixa/dias")).dias; }
 
   async lerFila(caminho) {
     const fila = await this.pedir(caminho);
@@ -67,9 +73,29 @@ class RoboWhatsapp {
     return (await this.pedir(`/programa/caixa/${encodeURIComponent(uid)}/corrigir`, "POST", { dados, versao }, [409])) !== null;
   }
 
-  async separarNoGalpao(uid, separacao, versao = undefined) {
-    return (await this.pedir(`/programa/caixa/${encodeURIComponent(uid)}/separar`, "POST", { separacao, versao }, [409])) !== null;
+  async separarNoGalpao(uid, separacao, versao = undefined, soSe = undefined) {
+    return (await this.pedir(`/programa/caixa/${encodeURIComponent(uid)}/separar`, "POST", { separacao, versao, soSe }, [409])) !== null;
   }
+
+  // quem marcou que saiu para entrega. false = o computador do chatbot ainda não sabe guardar isso
+  async entregaNoCaixa(uid, entrega) {
+    return (await this.pedir(`/programa/caixa/${encodeURIComponent(uid)}/entrega`, "POST", { entrega }, [404, 409])) !== null;
+  }
+
+  async pedidoDaLoja(uid) { const r = await this.pedir(`/programa/caixa/pedido/${encodeURIComponent(uid)}`, "GET", undefined, [410]); return r && r.linha; }
+
+  // ---------- estoque ----------
+
+  async estoque() { return (await this.pedir("/programa/estoque")).itens; }
+  async movimentosDoEstoque(codigo) { return (await this.pedir(`/programa/estoque/movimentos${codigo ? `/${encodeURIComponent(codigo)}` : ""}`)).movimentos; }
+  movimentarEstoque(dados) { return this.pedir("/programa/estoque", "POST", dados); }
+  minimoDoEstoque(dados) { return this.pedir("/programa/estoque/minimo", "POST", dados); }
+
+  // ---------- painel do chatbot ----------
+
+  // a pessoa que está no programa entra no painel com o próprio nome, sem outra senha: { token, duracao }
+  entrarNoPainel({ codigo, nome, cargo, cargos }) { return this.pedir("/programa/entrar", "POST", { codigo, nome, dono: temCargo({ cargo, cargos }, PROPRIETARIO) }); }
+  sairDoPainel(token) { return this.pedir("/programa/sair", "POST", { token }); }
 
   // false = alguém já recebeu ou tirou da fila
   async decidirNoCaixa(uid, situacao, recebimento, versao = undefined) {

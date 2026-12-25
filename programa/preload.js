@@ -35,7 +35,10 @@ contextBridge.exposeInMainWorld("loja", {
   sairDaPessoa: pedir("acesso:sair"),
   entrarComoDono: pedir("acesso:dono"),
   pedidosDoDia: pedir("relatorio:dia"),
+  diasFechados: pedir("relatorio:dias"),
   imprimirPedidosDoDia: pedir("relatorio:imprimir"),
+  abrirNotaDoDia: pedir("relatorio:pdf"),
+  abrirNota: pedir("nota:pdf"),
   entrarComoVendedor: pedir("atendente:entrar"),
 
   // abas Caixa e Galpão
@@ -63,8 +66,13 @@ contextBridge.exposeInMainWorld("loja", {
   mudarSituacao: pedir("orcamentos:situacao"),
   apagarOrcamentos: pedir("orcamentos:apagar"),
   abrirPdf: pedir("orcamentos:pdf"),
-  imprimirNotinha: pedir("orcamentos:notinha"),
   imprimir: pedir("orcamentos:imprimir"),
+
+  // aba Estoque (só a chefia)
+  listarEstoque: pedir("estoque:listar"),
+  movimentosDoEstoque: pedir("estoque:movimentos"),
+  movimentarEstoque: pedir("estoque:movimentar"),
+  minimoDoEstoque: pedir("estoque:minimo"),
 
   // robô do WhatsApp
   pedidosDoRobo: pedir("robo:pedidos"),
@@ -77,6 +85,11 @@ contextBridge.exposeInMainWorld("loja", {
   tentarChatbot: pedir("chatbot:tentar"),
   rodarChatbotAqui: pedir("chatbot:aqui"),
   aoMudarChatbot: ouvir("chatbot:mudou"),
+
+  // telefones que usam o programa
+  telefones: pedir("telefones:estado"),
+  removerTelefone: pedir("telefones:remover"),
+  trocarConvite: pedir("telefones:trocar"),
 
   // configurações
   obterPreferencias: pedir("preferencias:obter"),

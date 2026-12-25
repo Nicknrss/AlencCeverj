@@ -17,7 +17,7 @@ function paraLeitor(dados) {
     const quantidade = p.embalagem ? p.embalagem.quantidade : 1;
     return {
       codigo: p.codigo, nome: p.nome, marca: p.marca || "", volume: p.volume || "", categoria: p.categoria,
-      codigo_barras: p.codigo_barras || "", so_unidade: !p.embalagem, tipo_embalagem: tipo, quantidade_embalagem: quantidade,
+      codigo_barras: p.codigo_barras || "", outros_codigos: p.outros_codigos || [], so_unidade: !p.embalagem, tipo_embalagem: tipo, quantidade_embalagem: quantidade,
       precos: MODALIDADES.map(([modalidade, chave]) => ({
         modalidade,
         nome: p.embalagem && modalidade.startsWith("EMBALAGEM") ? `${NOMES(tipo)[modalidade]} c/ ${quantidade}` : NOMES(tipo)[modalidade],

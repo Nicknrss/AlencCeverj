@@ -12,7 +12,20 @@ const MAXIMO = 10000;
 const NUMERO = "(?:\\d+|uma?|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|meia)";
 const POR_EXTENSO = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
 
-const simples = (t) => LeitorLista.normalizarTexto(t).replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+// Jeitos errados e muito comuns de escrever (ou de o áudio ser transcrito) as palavras do pedido: arruma antes de ler.
+// Nome de produto não entra aqui: para ele vale o som da palavra (corrigir), que olha o catálogo da loja.
+const ERRADAS = {
+  fardo: "fado fardu fardi fadu farda fardro", fardos: "fados fardus fadus fardes", caixa: "caxa cacha caicha caxia caixia caxinha", caixas: "caxas cachas caichas caxias caixias", pacote: "pacoti pacoty", unidade: "unidadi unidadis unidadee",
+  latinha: "latinia latina", garrafa: "garafa garrafia", tres: "treis treiz trez", duas: "duaz", cinco: "sinco cinko sinko", seis: "ceis seiz", sete: "ceti seti", quatro: "cuatro quatru quato catro", doze: "dosi dozi", duzia: "duza dusia dusa",
+  cerveja: "serveja cerveija cervega ceveja serveija", refrigerante: "refrigerente refrigeranti rifrigerante refrijerante refrigerant", agua: "augua agoa", gelo: "jelo", carvao: "cavao carvaum", litro: "litru litu", litros: "litrus litus",
+  quero: "quelo queru qero kero", coloca: "culoca", entrega: "intrega entlega", entregar: "intregar", retirar: "ritirar", dinheiro: "dinhero dineiro", cartao: "cartaum catao", pix: "piquis pixe piks",
+  sprite: "sprait ispraite espraite", guarana: "garana guaranar quarana",
+  sim: "cim sin xim", nao: "naum",
+};
+const CERTAS = new Map(Object.entries(ERRADAS).flatMap(([certa, erradas]) => erradas.split(" ").map((e) => [e, certa])));
+const arrumar = (t) => String(t).replace(/[\p{L}]+/gu, (p) => CERTAS.get(LeitorLista.normalizarTexto(p)) || p);
+
+const simples = (t) => LeitorLista.normalizarTexto(arrumar(t)).replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
 const SIM = /^(sim|s|ss|isso|isso mesmo|isso ai|confirmo|confirmado|confirma|confirmar|pode confirmar|pode mandar|pode|pode ser|pode fechar|fechado|fechou|fecha|certo|certinho|ta certo|esta certo|tudo certo|correto|ok|okay|blz|beleza|perfeito|positivo|manda|pode sim)( (sim|isso|obrigad[oa]|por favor|pode mandar|pode confirmar|confirmo|ta certo|certo|valeu))*$/;
 const NAO = /^(nao|n|nn|errado|ta errado|esta errado|nao ta certo|nao esta certo)$/;
@@ -97,7 +110,7 @@ function adiantou(texto) {
 
 // Uma frase falada → uma coisa por linha: "dois fardos de coca dois litros, e três caixas de skol"
 function dividirFala(texto) {
-  const t = String(texto)
+  const t = arrumar(texto)
     .replace(new RegExp(`\\b(um|dois|tr[eê]s|cinco)\\s+(litros?)\\b`, "gi"), (_, n, l) => `${POR_EXTENSO[LeitorLista.normalizarTexto(n)]} ${l}`)
     .replace(/,\s*(?=\d+(?:[.,]\d+)?\s*(?:litros?|lts?|l|ml)\b)/gi, " ");
   return t.split(new RegExp(`\\r?\\n|;|[.!?](?=\\s|$)|,(?!\\d)|\\s+(?:e|mais)\\s+(?=${NUMERO}\\s)(?!\\d+\\s*(?:litros?|ml|l)\\b)`, "i"))
@@ -108,7 +121,7 @@ const ENCHIMENTO = /^(oi+|ola|opa|bom dia|boa tarde|boa noite|tudo bem|tudo bom|
 const FINAL = /[\s,]+(por favor|pfv|pf|por gentileza|obrigad[oa]|valeu|pra mim|ai|tambem)$/;
 
 function limpar(linha) {
-  let t = LeitorLista.normalizarTexto(linha).replace(/[?!]+/g, " ").replace(/\s+/g, " ").trim();
+  let t = LeitorLista.normalizarTexto(arrumar(linha)).replace(/[?!]+/g, " ").replace(/\s+/g, " ").trim();
   for (let antes = null; antes !== t;) { antes = t; t = t.replace(ENCHIMENTO, "").replace(FINAL, "").trim(); }
   // "amstel latão 2 fardos" → "2 fardos amstel latão"
   return t.replace(/^(\D.*?)\s(\d{1,4}) (fardos?|caixas?|packs?|pacotes?|cx|fd|un|und|unid|unidades?)$/, "$2 $3 $1");
@@ -143,8 +156,9 @@ function opcoesDe(lido, produtos) {
 
 // ---------- palavra ouvida ou escrita errado ----------
 
-// como a palavra soa: "budvaizer" e "budweiser" ficam quase iguais
-const som = (p) => p.replace(/ph/g, "f").replace(/th/g, "t").replace(/h/g, "").replace(/w/g, "v").replace(/[zç]/g, "s").replace(/[cq]/g, "k").replace(/y/g, "i").replace(/(.)\1/g, "$1");
+// como a palavra soa: "budvaizer" e "budweiser" ficam quase iguais; "iscol" e "skol", "eineken" e "heineken" ficam iguais
+const som = (p) => p.replace(/ph/g, "f").replace(/th/g, "t").replace(/ch|sh/g, "x").replace(/lh/g, "li").replace(/nh/g, "ni").replace(/h/g, "").replace(/w/g, "v").replace(/c(?=[ei])/g, "s").replace(/[zç]/g, "s")
+  .replace(/qu(?=[eio])/g, "k").replace(/[cq]/g, "k").replace(/y/g, "i").replace(/(.)\1/g, "$1").replace(/^[ei]s(?=[^aeiou])/, "s").replace(/l(?=[^aeiou]|$)/g, "u").replace(/[mn](?=[^aeiou]|$)/g, "n").replace(/e$/, "i").replace(/o$/, "u");
 
 function distancia(a, b) {
   let linha = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -158,17 +172,17 @@ function distancia(a, b) {
 
 const vocabularios = new WeakMap();
 function vocabulario(produtos) {
-  if (!vocabularios.has(produtos)) vocabularios.set(produtos, [...new Set(produtos.flatMap((p) => LeitorLista.palavras(`${p.nome} ${p.marca}`)))].filter((p) => /^\D{5,}$/.test(p)));
+  if (!vocabularios.has(produtos)) vocabularios.set(produtos, [...new Set(produtos.flatMap((p) => LeitorLista.palavras(`${p.nome} ${p.marca}`).flatMap((x) => [x, ...x.split("-")])))].filter((p) => /^\D{4,}$/.test(p)));
   return vocabularios.get(produtos);
 }
 
-// Só palavras compridas: em palavra curta, uma letra já muda o produto ("skol" e "gelo" ficam como estão).
+// Palavra comprida aceita uma ou duas letras erradas. Curta, só se o som for igual: nela uma letra já muda o produto.
 function corrigir(linha, produtos) {
   const palavras = vocabulario(produtos);
   return linha.split(" ").map((p) => {
-    if (p.length < 6 || /\d/.test(p) || palavras.some((v) => v.startsWith(p))) return p;
-    const limite = p.length >= 7 ? 2 : 1;
-    const notas = palavras.map((v) => [distancia(som(p), som(v)), v]).filter(([n]) => n <= limite).sort((x, y) => x[0] - y[0]);
+    if (p.length < 4 || /\d/.test(p) || palavras.some((v) => v.startsWith(p))) return p;
+    const limite = p.length >= 7 ? 2 : p.length === 6 ? 1 : 0;
+    const notas = palavras.filter((v) => v.length >= 5 || som(v) === som(p)).map((v) => [distancia(som(p), som(v)), v]).filter(([n]) => n <= limite).sort((x, y) => x[0] - y[0]);
     return notas.length ? notas[0][1] : p;
   }).join(" ");
 }

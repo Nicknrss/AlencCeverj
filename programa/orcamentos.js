@@ -117,6 +117,9 @@ function novoCodigo(usados) {
   }
 }
 
+// quem marcou que saiu e que foi entregue
+const entregaDe = (o) => (o.historico_situacao && o.historico_situacao.length ? { situacao: o.situacao, historico: o.historico_situacao } : null);
+
 const versaoDe = (o) => o.versao || 1;
 const resumoDosItens = (itens) => itens.map(({ codigo, nome, modalidade, descricao_modalidade, quantidade }) => ({ codigo, nome, modalidade, descricao_modalidade, quantidade }));
 
@@ -255,7 +258,7 @@ class Orcamentos {
     const montado = this.montar({ ...pedido, tipo: antes.tipo }, dadosCatalogo, autorizacao, antes);
     return {
       ...antes, ...montado, versao: versaoDe(antes) + 1, corrigido: { em: new Date().toISOString(), quem },
-      versoes: [...(antes.versoes || []), { versao: versaoDe(antes), em: antes.corrigido ? antes.corrigido.em : antes.criado_em, itens: resumoDosItens(antes.itens), total_centavos: antes.total_centavos }],
+      versoes: [...(antes.versoes || []), { versao: versaoDe(antes), quem: antes.corrigido ? antes.corrigido.quem : antes.atendente, em: antes.corrigido ? antes.corrigido.em : antes.criado_em, itens: resumoDosItens(antes.itens), total_centavos: antes.total_centavos }],
     };
   }
 
@@ -279,13 +282,14 @@ class Orcamentos {
   }
 
   // Televendas: muda a situação da entrega (e guarda quando mudou)
-  mudarSituacao(id, situacao) {
+  mudarSituacao(id, situacao, quem = null) {
     if (!SITUACOES[situacao]) throw new Error("Situação inválida.");
     const todos = this.listar();
     const orcamento = todos.find((o) => o.id === id);
     if (!orcamento || orcamento.tipo !== "televenda") throw new Error(`Pedido nº ${id} não encontrado.`);
     orcamento.situacao = situacao;
-    orcamento.historico_situacao = [...(orcamento.historico_situacao || []), { situacao, em: new Date().toISOString() }];
+    orcamento.historico_situacao = [...(orcamento.historico_situacao || []), { situacao, em: new Date().toISOString(), quem }];
+    if (orcamento.caixa) orcamento.caixa.entregaEnviada = false;      // a loja precisa saber quem marcou
     this.gravar(todos);
     return orcamento;
   }
@@ -314,7 +318,7 @@ function enderecoCompleto(entrega) {
 function textoPagamento(orcamento) {
   const e = orcamento.entrega;
   if (!e) return "";
-  let resultado = PAGAMENTOS[e.pagamento];
+  let resultado = PAGAMENTOS[e.pagamento] || "Perguntar ao cliente";
   if (e.pagamento === "dinheiro" && e.troco_para_centavos > orcamento.total_centavos) {
     resultado += ` — troco para ${reais(e.troco_para_centavos)} (levar ${reais(e.troco_para_centavos - orcamento.total_centavos)})`;
   } else if (e.pagamento === "dinheiro") {
@@ -408,5 +412,5 @@ function paginaDoOrcamento(orcamento, nomeLoja, qrPix = null) {
 }
 
 module.exports = {
-  Orcamentos, versaoDe, resumoDosItens, diferenca, correcaoDo, paginaDoOrcamento, PAGAMENTOS, SITUACOES,
+  Orcamentos, versaoDe, resumoDosItens, diferenca, correcaoDo, entregaDe, paginaDoOrcamento, PAGAMENTOS, SITUACOES,
   reais, dataBrasil, quemAtendeu, enderecoCompleto, textoPagamento, montarDoRobo };

@@ -45,6 +45,11 @@ function ePreco(valor) {
     && Math.abs(valor * 100 - Math.round(valor * 100)) < 1e-6;
 }
 
+// Todos os códigos de barras de um produto: o principal e os outros (sabores ou lotes que têm o mesmo cadastro e preço).
+function codigosDeBarrasDe(p) {
+  return [p.codigo_barras, ...(Array.isArray(p.outros_codigos) ? p.outros_codigos : [])].filter(Boolean);
+}
+
 // Confere o catálogo inteiro. Devolve a lista de problemas (vazia = tudo certo).
 function validar(dados) {
   const erros = [];
@@ -73,10 +78,11 @@ function validar(dados) {
         erros.push(`${onde}: "${campo}" precisa ser um texto (ou não aparecer).`);
       }
     }
-    if (typeof p.codigo_barras === "string") {
-      if (!/^\d{8,14}$/.test(p.codigo_barras)) erros.push(`${onde}: "codigo_barras" precisa ter de 8 a 14 números.`);
-      else if (codigosDeBarras.has(p.codigo_barras)) erros.push(`${onde}: código de barras repetido em outro produto.`);
-      else codigosDeBarras.add(p.codigo_barras);
+    if ("outros_codigos" in p && (!Array.isArray(p.outros_codigos) || !p.outros_codigos.length || !p.codigo_barras)) erros.push(`${onde}: "outros_codigos" precisa ser uma lista, com o primeiro código em "codigo_barras".`);
+    for (const barras of codigosDeBarrasDe(p)) {
+      if (!/^\d{8,14}$/.test(barras)) erros.push(`${onde}: código de barras precisa ter de 8 a 14 números.`);
+      else if (codigosDeBarras.has(barras)) erros.push(`${onde}: código de barras ${barras} repetido.`);
+      else codigosDeBarras.add(barras);
     }
 
     const temEmbalagem = p.embalagem !== null;
@@ -152,7 +158,9 @@ function normalizarProduto(entrada) {
   if (texto(entrada.marca)) produto.marca = texto(entrada.marca);
   produto.categoria = texto(entrada.categoria);
   if (texto(entrada.volume)) produto.volume = texto(entrada.volume);
-  if (texto(entrada.codigo_barras)) produto.codigo_barras = texto(entrada.codigo_barras).replace(/\D/g, "");
+  const barras = [...new Set(codigosDeBarrasDe(entrada).map((c) => texto(c).replace(/\D/g, "")).filter(Boolean))];
+  if (barras.length) [produto.codigo_barras] = barras;
+  if (barras.length > 1) produto.outros_codigos = barras.slice(1);
   produto.embalagem = entrada.embalagem
     ? { tipo: texto(entrada.embalagem.tipo), quantidade: Number(entrada.embalagem.quantidade) }
     : null;

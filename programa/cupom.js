@@ -178,8 +178,6 @@ function linhasDaSeparacao(orcamento, { nomeLoja, correcao = null, titulo = "SEP
 }
 
 const cupomDaSeparacao = (orcamento, opcoes) => ({ nome: "separacao", titulo: "Separação do galpão", linhas: linhasDaSeparacao(orcamento, opcoes) });
-// Vendas, ao enviar para o caixa: a notinha com os itens, para buscar o que estiver por perto.
-const notinhaDosItens = (orcamento, opcoes) => ({ nome: "itens", titulo: "Notinha dos itens", linhas: linhasDaSeparacao(orcamento, { ...opcoes, titulo: "ITENS DO PEDIDO" }) });
 
 // ---------- relatórios ----------
 
@@ -279,18 +277,24 @@ function cupomDoFechamento(f, { nomeLoja }) {
 
 // Todos os pedidos do dia, para o dono.
 function cupomDoDia(r, { nomeLoja }) {
-  const papel = folha(`PEDIDOS DO DIA ${r.dia.split("-").reverse().join("/")}`, nomeLoja);
+  const papel = folha(`RELATÓRIO DO DIA ${r.dia.split("-").reverse().join("/")}`, nomeLoja);
   const { linhas, normal, par, parte } = papel;
   if (r.falha) for (const l of dividir("INCOMPLETO: só os pedidos deste computador.", COLUNAS)) linhas.push({ estilo: "negrito", texto: l });
+  normal(r.fechado_em ? "Das 00:00 às 23:59. Dia fechado." : "Das 00:00 às 23:59. Dia em andamento.");
   par("Pedidos", String(r.pedidos.length));
   if (r.esperando.pedidos) par(`Esperando pagamento (${r.esperando.pedidos})`, reais(r.esperando.total_centavos));
   if (r.cancelado.pedidos) par(`Cancelados (${r.cancelado.pedidos})`, reais(r.cancelado.total_centavos));
   parteRecebido(r.resumo, papel);
   parteDetalhes(r.resumo, papel);
+  if (r.equipe.length) {
+    parte("QUEM FEZ O QUÊ");
+    for (const p of r.equipe) { linhas.push({ estilo: "negrito", texto: p.nome.slice(0, COLUNAS) }); for (const x of p.papeis) par(`  ${x.papel}`, String(x.vezes)); }
+  }
   parte("TODOS OS PEDIDOS");
   for (const p of r.pedidos) {
-    par(`${dataBrasil(p.feito_em).slice(-5)} ${p.origem} ${p.codigo || p.id} ${p.cliente || p.vendedor}`, reais(p.total_centavos));
-    normal(`  ${p.situacao === "recebido" ? `Pago: ${PAGAMENTOS[p.pagamento]}` : p.situacao === "cancelado" ? "CANCELADO" : "Esperando pagamento"}`);
+    par(`${p.feito_hora} ${p.origem} ${p.codigo || p.id} ${p.cliente || p.vendedor}`, reais(p.total_centavos));
+    normal(`  ${p.situacao === "recebido" ? `Pago: ${PAGAMENTOS[p.pagamento]}${p.outro_dia ? ` em ${p.outro_dia}` : ""}` : p.situacao === "cancelado" ? "CANCELADO" : "Esperando pagamento"}`);
+    for (const x of p.responsaveis) for (const l of dividir(`${x.papel}: ${x.quem}`, COLUNAS - 4)) normal(`    ${l}`);
   }
   return { nome: "dia", titulo: "Pedidos do dia", linhas };
 }
@@ -396,4 +400,4 @@ function html(cupons, qrImagem = null) {
 }
 
 module.exports = {
-  cupomDoDia, notinhaDosItens, cupomDoFechamento, cupomDaAbertura, cupomDaSeparacao, COLUNAS, linhasDaNota, linhasDaComanda, cuponsDo, escpos, html, cp860 };
+  cupomDoDia, cupomDoFechamento, cupomDaAbertura, cupomDaSeparacao, COLUNAS, linhasDaNota, linhasDaComanda, cuponsDo, escpos, html, cp860 };

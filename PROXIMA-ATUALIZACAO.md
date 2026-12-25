@@ -25,6 +25,21 @@ Pontos combinados na conversa com o João. ✅ = feito · ❓ = falta decidir/te
 
 ## Pronto para a próxima versão (ainda não lançado)
 
+- [x] **Relatório diário das 00:00 às 23:59**: fecha sozinho à meia-noite e fica guardado no computador do chatbot (ou servidor), só para o dono (Área do dono > Dias fechados e painel web). O dinheiro conta no dia em que foi pago.
+- [x] **Funcionário com mais de uma função** (caixa, vendedor, galpão…).
+- [x] **Procurou e não achou**: cadastra o produto na hora, com o nome digitado e os parecidos para comparar.
+- [x] **Programa no telefone** (`pontes.js` + `telefone.js` + `telefone/`): as mesmas telas e regras, liberadas por QR Code. Falta testar num telefone de verdade.
+- [x] **Imprimir a nota: Sim ou Não** ao receber. Enviar para o caixa ou galpão não imprime mais nada (saiu a notinha dos itens). Na entrega, pergunta se imprime a comanda.
+- [x] **Galpão na tela**: responsável pela separação, itens marcáveis e correção vista sem papel.
+- [x] **Quem está usando** aparece em todas as telas.
+- [x] **O telefone não imprime**: no lugar, cada pedido tem uma nota em PDF (cerca de 1 KB, não é documento fiscal). Funcionário só abre as de hoje que ele fez ou recebeu; o dono abre qualquer dia, na Área do dono e no fechamento.
+- [x] **Responsáveis**: atendimento, separação, liberação do galpão, caixa, entrega e cancelamento, com nome e hora, em cada pedido; resumo "Quem fez o quê" por dia.
+- [x] **Bipar código novo**: abre o cadastro na hora. O código entra num produto que já existe ou num novo, com os parecidos para comparar o preço. Um cadastro aceita vários códigos (`outros_codigos`). No telefone, a câmera lê o código por foto.
+- [x] **Aba Estoque** (chefia): entrada, saída, contagem e aviso de "acabando", com quem lançou. Não desconta nem bloqueia a venda.
+- [ ] ❓ Estoque travando a venda: sem estoque não vende, e é preciso chamar alguém para lançar.
+- [x] **WhatsApp no telefone** dentro da aba, sem segunda senha.
+- [x] **Chatbot**: manda a lista a todos, também a quem fala por áudio, e confirma uma vez só. Faltou item: altera e marca como pronto. Sem forma de pagamento, o atendente pergunta. Prioridade verde, amarela (só áudio) e vermelha (não se entendem), com o tempo de espera.
+- [ ] ❓ Telefone pelo servidor na internet (`servidor/`): hoje o telefone usa o computador do chatbot.
 - [x] **Aba Chatbot**: o robô do WhatsApp (projeto zap-pedidos) roda dentro do programa, em UM computador da loja; os outros abrem o mesmo painel pela rede.
       Com o chatbot ligado aqui, fechar a janela deixa o programa perto do relógio. Traz sozinho os dados do aplicativo Zap Pedidos.
 - [x] **Aba Caixa**: recebe sozinha os orçamentos dos vendedores e os pedidos aprovados do chatbot, de qualquer computador da loja
@@ -49,7 +64,7 @@ Pontos combinados na conversa com o João. ✅ = feito · ❓ = falta decidir/te
 - [x] **Venda direta** no Caixa: bipar ou pesquisar já começa. Os relatórios separam venda direta, orçamento, entrega e WhatsApp.
 - [x] **Área do dono** (código e senha): fechamentos de todos os caixas e pedidos do dia. Todos os pedidos da loja por dia, com impressão. Ficam no banco do computador do chatbot e não são apagados com o histórico.
 - [x] **Tirar da fila** e **cancelar entrega**: só com código e senha de Gerente, Administrativo ou Proprietário.
-- [x] **Sem PDF automático**: ao enviar para o caixa sai a notinha dos itens. O PDF continua no Histórico.
+- [x] **Sem PDF automático**: enviar para o caixa não gera PDF. O PDF continua no Histórico.
 - [x] **Chatbot, Cancelar e corrigir**: o pedido volta para a conversa sem avisar o cliente, para arrumar e mandar de novo.
 - [x] **Cores do Cervejão Alencar**: azul do letreiro nos botões e no PDF; vermelho do galpão no ícone.
 - [ ] Testar com o WhatsApp de verdade e em dois computadores da loja.

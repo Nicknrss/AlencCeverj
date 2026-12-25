@@ -32,6 +32,7 @@ function mostrarEstadoChatbot(estado) {
 
 function telaDoEstadoChatbot(estado) {
   if (estado.situacao === "ligando") return el("div", { class: "chatbot-centro", role: "status" }, el("h1", {}, "Ligando o chatbot…"), el("p", {}, "Na primeira vez pode demorar alguns minutos."));
+  if (estado.situacao === "telefone") return el("div", { id: "painel-telefone", class: "painel-telefone" });
   if (estado.situacao === "erro") {
     return el("div", { class: "chatbot-centro" }, el("h1", {}, estado.modo === "outro" ? "Não consegui abrir o chatbot" : "O chatbot não ligou"), el("p", {}, estado.mensagem),
       el("div", { class: "linha-acoes" },
@@ -46,6 +47,30 @@ function telaDoEstadoChatbot(estado) {
         el("strong", {}, "Neste computador"), el("span", {}, "Escolha no computador que fica ligado durante o expediente.")),
       el("button", { type: "button", class: "chatbot-escolha", onclick: usarChatbotDeOutro }, icone("externo"),
         el("strong", {}, "Já funciona em outro"), el("span", {}, "Este computador só abre as conversas e os pedidos."))));
+}
+
+// No telefone o painel abre dentro da própria aba, já com a pessoa que está usando: não pede outra senha.
+let painelDe = null;
+const HORAS_DO_PAINEL = 10;      // a entrada no painel vale 12 horas
+
+function esquecerPainel() {
+  painelDe = null;
+  const caixa = document.getElementById("painel-telefone");
+  if (caixa) caixa.replaceChildren();
+}
+
+async function abrirPainelNoTelefone() {
+  const caixa = document.getElementById("painel-telefone");
+  if (!caixa || (painelDe && painelDe.codigo === pessoa.codigo && Date.now() - painelDe.em < HORAS_DO_PAINEL * 3600000)) return;
+  esquecerPainel();
+  caixa.append(el("p", { class: "fraco", role: "status" }, "Abrindo as conversas…"));
+  try {
+    await window.loja.entrarNoPainel();
+    painelDe = { codigo: pessoa.codigo, em: Date.now() };
+    caixa.replaceChildren(el("iframe", { src: "/", title: "Conversas do WhatsApp" }));
+  } catch (erro) {
+    caixa.replaceChildren(el("p", { class: "mensagem erro" }, erroDoPrograma(erro)), el("button", { type: "button", class: "botao botao-principal", onclick: comAviso(abrirPainelNoTelefone) }, "Tentar de novo"));
+  }
 }
 
 async function rodarChatbotAqui() {

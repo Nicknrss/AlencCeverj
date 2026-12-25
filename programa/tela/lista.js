@@ -206,7 +206,8 @@ function procurarProduto(termoInicial, aoEscolher) {
   const desenharResultados = () => {
     const achados = filtrarCatalogo(campo.value).slice(0, 40);
     substituir(resultados, achados.length === 0
-      ? el("p", { class: "fraco" }, campo.value.trim() ? "Nada encontrado." : "Digite para procurar.")
+      ? el("div", { class: "nada-achado" }, el("p", { class: "fraco" }, campo.value.trim() ? "Nada encontrado." : "Digite para procurar."),
+          cadastrarAgora(campo.value, () => { modalProcura.fechar(); produtoNaoCadastrado(campo.value, aoEscolher); }))
       : achados.map((p) => el("button", {
           type: "button", class: "lista-procura-item",
           onclick: () => { aoEscolher(p); modalProcura.fechar(); },

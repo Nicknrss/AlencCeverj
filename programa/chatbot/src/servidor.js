@@ -7,12 +7,12 @@ const http = require("node:http");
 const LeitorLista = require("./leitor-lista.js");
 const O = require("./orcamento.js");
 const { RAIZ, temaDaLoja } = require("./loja.js");
-const { doBanco } = require("./relatorios.js");
+const { notaDoPedido, notaDoDia } = require("./pdf.js");
 
 const PUBLICO = path.join(__dirname, "..", "publico");
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const SEGURANCA = {
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
 };
 const MB = 1024 * 1024;
@@ -67,7 +67,7 @@ function criarServidor(robo) {
     const conta = O.calcular(estado.itens, catalogo);
     const pedido = estado.pedidoId ? banco.pedido(estado.pedidoId) : null;
     return {
-      ...c, nome: cliente ? cliente.nome : c.nome, cliente, entrega: estado.entrega, completo: estado.completo, estado: undefined, etapa: estado.etapa, naoAchei: estado.naoAchei,
+      ...c, soAudio: banco.soAudio(id), nome: cliente ? cliente.nome : c.nome, cliente, entrega: estado.entrega, completo: estado.completo, estado: undefined, etapa: estado.etapa, naoAchei: estado.naoAchei,
       itens: conta.linhas.map((l) => ({ ...l, modalidades: modalidadesDe(catalogo.produto(l.codigo), c.comercio) })), total: conta.total,
       pedido: pedido && pedido.situacao === "aguardando" ? pedido : null, vendaRegistrada: atendimento.vendas.registradaHaPouco(id), motivos: atendimento.vendas.motivos, mensagens: banco.mensagens(id),
     };
@@ -77,6 +77,8 @@ function criarServidor(robo) {
     return produto.precos.filter((p) => !p.oculto && p.valor_centavos !== null && (comercio || !p.modalidade.endsWith("COMERCIO")))
       .map((p) => ({ modalidade: p.modalidade, nome: p.nome, valor_centavos: p.valor_centavos }));
   }
+
+  const diaDe = (url) => robo.caixa.relatorio(url.searchParams.get("dia") || "");
 
   // rotas do painel: [método, caminho, só dono?, função(corpo, partes, usuário, url)]
   const ROTAS = [
@@ -110,12 +112,10 @@ function criarServidor(robo) {
     ["POST", /^\/api\/whatsapp\/desconectar$/, true, () => robo.desconectar()],
     ["GET", /^\/api\/relatorio$/, true, (_b, _p, _eu, url) => atendimento.vendas.relatorio(Number(url.searchParams.get("de")), Number(url.searchParams.get("ate")))],
     // a loja toda, para o dono ver de qualquer lugar: pedidos de um dia e fechamentos do caixa
-    ["GET", /^\/api\/loja\/dia$/, true, (_b, _p, _eu, url) => {
-      const [de, ate] = ["de", "ate"].map((n) => Number(url.searchParams.get(n)));
-      const dia = url.searchParams.get("dia") || "";
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !Number.isSafeInteger(de) || !Number.isSafeInteger(ate) || ate <= de || ate - de > 2 * 86400000) throw new Recusado(400, "Escolha o dia.");
-      return doBanco(robo.caixa, dia, de, ate);
-    }],
+    ["GET", /^\/api\/loja\/dia$/, true, (_b, _p, _eu, url) => diaDe(url)],
+    ["GET", /^\/api\/loja\/dias$/, true, () => robo.caixa.listarDias()],
+    ["GET", /^\/api\/loja\/nota\/([\w-]{8,80})$/, true, (_b, [uid]) => { const linha = robo.caixa.um(uid); if (!linha) throw new Recusado(404, "Pedido não encontrado."); return notaDoPedido(linha, { nomeLoja: loja.nome }); }],
+    ["GET", /^\/api\/loja\/dia\.pdf$/, true, (_b, _p, _eu, url) => notaDoDia(diaDe(url), { nomeLoja: loja.nome })],
     ["GET", /^\/api\/loja\/fechamentos$/, true, () => robo.caixa.listarFechamentos()],
     ["GET", /^\/api\/loja\/fechamentos\/([\w-]{8,80})$/, true, (_b, [uid]) => { const achado = robo.caixa.fechamento(uid); if (!achado) throw new Recusado(404, "Fechamento não encontrado."); return achado; }],
     ["GET", /^\/api\/usuarios$/, true, () => acesso.listar()],
@@ -140,6 +140,8 @@ function criarServidor(robo) {
     const url = new URL(req.url, "http://painel");
     const caminho = url.pathname;
 
+    // o programa da loja põe aqui as telas dele para o telefone (/loja/)
+    if (robo.anexo && (await robo.anexo(req, res, url))) return undefined;
     if (caminho === "/webhook") return webhook(req, res, url);
     if (caminho.startsWith("/programa/")) return programa(req, res, caminho);
     if (caminho === "/tema.css" && req.method === "GET") {
@@ -180,7 +182,10 @@ function criarServidor(robo) {
       const achou = req.method === metodo && caminho.match(regra);
       if (!achou) continue;
       if (soDono && eu.papel !== "dono") throw new Recusado(403, "Só o dono pode mexer aqui.");
-      return responder(res, 200, await funcao(corpo, achou.slice(1).map(decodeURIComponent), eu, url));
+      const saida = await funcao(corpo, achou.slice(1).map(decodeURIComponent), eu, url);
+      if (!saida || !Buffer.isBuffer(saida.bytes)) return responder(res, 200, saida);
+      res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${saida.nome}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      return res.end(saida.bytes);
     }
     throw new Recusado(404, "Não existe.");
   }
@@ -205,6 +210,12 @@ function criarServidor(robo) {
   async function programa(req, res, caminho) {
     if (!acesso.chaveValida(req.headers.authorization)) throw new Recusado(401, "Chave do robô inválida.");
     if (req.method === "GET" && caminho === "/programa/pedidos") return responder(res, 200, { loja: loja.nome, pedidos: banco.pedidosParaPrograma() });
+    if (req.method === "POST" && (caminho === "/programa/entrar" || caminho === "/programa/sair")) {
+      const corpo = await corpoDoPrograma(req);
+      if (caminho === "/programa/sair") { acesso.sair(String(corpo.token || "")); return responder(res, 200); }
+      return responder(res, 200, acesso.entrarPeloPrograma(corpo));
+    }
+    if (caminho === "/programa/estoque" || caminho.startsWith("/programa/estoque/")) return estoque(req, res, caminho);
     if (caminho === "/programa/caixa" || caminho.startsWith("/programa/caixa/")) return filaDoCaixa(req, res, caminho);
     const achou = req.method === "POST" && caminho.match(/^\/programa\/pedidos\/(\d+)\/recebido$/);
     if (!achou) throw new Recusado(404, "Não existe.");
@@ -214,11 +225,35 @@ function criarServidor(robo) {
     return responder(res, 200);
   }
 
+  async function corpoDoPrograma(req) {
+    let corpo;
+    try { corpo = JSON.parse((await lerCorpo(req, MB)).toString("utf8")); } catch (erro) { if (erro.codigo) throw erro; throw new Recusado(400, "Pedido inválido."); }
+    if (!corpo || typeof corpo !== "object") throw new Recusado(400, "Pedido inválido.");
+    return corpo;
+  }
+
+  async function estoque(req, res, caminho) {
+    if (req.method === "GET" && caminho === "/programa/estoque") return responder(res, 200, { itens: robo.estoque.listar() });
+    const historico = req.method === "GET" && caminho.match(/^\/programa\/estoque\/movimentos(?:\/([^/]{1,60}))?$/);
+    if (historico) return responder(res, 200, { movimentos: robo.estoque.movimentos(historico[1] ? decodeURIComponent(historico[1]) : null) });
+    if (req.method !== "POST") throw new Recusado(404, "Não existe.");
+    if (caminho === "/programa/estoque") return responder(res, 200, robo.estoque.movimentar(await corpoDoPrograma(req)));
+    if (caminho === "/programa/estoque/minimo") return responder(res, 200, robo.estoque.definirMinimo(await corpoDoPrograma(req)));
+    throw new Recusado(404, "Não existe.");
+  }
+
   // Fila do caixa, dividida entre os computadores da loja.
   async function filaDoCaixa(req, res, caminho) {
     if (req.method === "GET" && caminho === "/programa/caixa") return responder(res, 200, robo.caixa.listar());
-    const periodo = req.method === "GET" && caminho.match(/^\/programa\/caixa\/periodo\/(\d{1,14})\/(\d{1,14})$/);
-    if (periodo) return responder(res, 200, robo.caixa.periodo(Number(periodo[1]), Number(periodo[2])));
+    const dia = req.method === "GET" && caminho.match(/^\/programa\/caixa\/dia\/(\d{4}-\d{2}-\d{2})$/);
+    if (dia) return responder(res, 200, { relatorio: robo.caixa.relatorio(dia[1]) });
+    if (req.method === "GET" && caminho === "/programa/caixa/dias") return responder(res, 200, { dias: robo.caixa.listarDias() });
+    const pedido = req.method === "GET" && caminho.match(/^\/programa\/caixa\/pedido\/([\w-]{8,80})$/);
+    if (pedido) {
+      const linha = robo.caixa.um(pedido[1]);
+      if (!linha) throw new Recusado(410, "Pedido não encontrado.");
+      return responder(res, 200, { linha });
+    }
     if (req.method === "GET" && caminho === "/programa/caixa/fechamentos") return responder(res, 200, { fechamentos: robo.caixa.listarFechamentos() });
     const um = req.method === "GET" && caminho.match(/^\/programa\/caixa\/fechamentos\/([\w-]{8,80})$/);
     if (um) {
@@ -227,19 +262,22 @@ function criarServidor(robo) {
       return responder(res, 200, { fechamento });
     }
     if (req.method !== "POST") throw new Recusado(404, "Não existe.");
-    let corpo;
-    try { corpo = JSON.parse((await lerCorpo(req, MB)).toString("utf8")); } catch (erro) { if (erro.codigo) throw erro; throw new Recusado(400, "Pedido inválido."); }
+    const corpo = await corpoDoPrograma(req);
     if (caminho === "/programa/caixa") { robo.caixa.guardar(corpo || {}); return responder(res, 200); }
     if (caminho === "/programa/caixa/fechamentos") { robo.caixa.guardarFechamento(corpo); return responder(res, 200); }
-    const achou = caminho.match(/^\/programa\/caixa\/([\w-]{8,80})\/(decidir|separar|corrigir)$/);
+    const achou = caminho.match(/^\/programa\/caixa\/([\w-]{8,80})\/(decidir|separar|corrigir|entrega)$/);
     if (!achou) throw new Recusado(404, "Não existe.");
+    if (achou[2] === "entrega") {
+      if (!robo.caixa.anotarEntrega(achou[1], corpo.entrega)) throw new Recusado(409, "Este pedido não está na loja.");
+      return responder(res, 200);
+    }
     if (achou[2] === "corrigir") {
       if (!robo.caixa.corrigir(achou[1], corpo.dados, corpo.versao)) throw new Recusado(409, "Este orçamento já foi recebido, saiu da fila ou mudou.");
       return responder(res, 200);
     }
     const versao = Number.isInteger(corpo.versao) ? corpo.versao : null;
     if (achou[2] === "separar") {
-      if (!robo.caixa.separar(achou[1], corpo.separacao, versao)) throw new Recusado(409, "Este pedido foi cancelado ou mudou.");
+      if (!robo.caixa.separar(achou[1], corpo.separacao, versao, typeof corpo.soSe === "string" ? corpo.soSe : null)) throw new Recusado(409, "Este pedido foi cancelado ou mudou.");
       return responder(res, 200);
     }
     if (!robo.caixa.decidir(achou[1], corpo.situacao, corpo.recebimento, versao)) throw new Recusado(409, "Este orçamento já foi recebido ou saiu da fila.");

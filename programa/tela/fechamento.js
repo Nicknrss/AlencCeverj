@@ -45,8 +45,8 @@ function pedirDinheiro({ titulo, descricao, campo, botao, motivo = null, motivoO
 
 async function abrirCaixa() {
   let nota = { falha: "" };
-  const ok = await pedirDinheiro({ titulo: "Abrir o caixa", descricao: "Conte o dinheiro que já está na gaveta. Sai uma nota com o seu nome, o horário e o valor.", campo: "Dinheiro na gaveta agora (R$)", botao: "Abrir o caixa", confirmar: async (centavos) => { nota = await window.loja.abrirCaixa(centavos); } });
-  if (ok) { aviso(nota.falha ? `Caixa aberto, mas a nota não imprimiu: ${nota.falha}` : "Caixa aberto. Nota impressa.", Boolean(nota.falha)); await atualizarCaixa(); }
+  const ok = await pedirDinheiro({ titulo: "Abrir o caixa", descricao: `Conte o dinheiro que já está na gaveta. O seu nome, o horário e o valor ficam registrados${NO_TELEFONE ? "" : " e saem numa nota"}.`, campo: "Dinheiro na gaveta agora (R$)", botao: "Abrir o caixa", confirmar: async (centavos) => { nota = await window.loja.abrirCaixa(centavos); } });
+  if (ok) { aviso(nota.falha ? `Caixa aberto, mas a nota não imprimiu: ${nota.falha}` : nota.semNota ? "Caixa aberto." : "Caixa aberto. Nota impressa.", Boolean(nota.falha)); await atualizarCaixa(); }
   return ok;
 }
 
@@ -166,8 +166,11 @@ function mostrarFechamento(f) {
       f.ausencias && f.ausencias.length ? parteDoRelatorio("Intervalos e ausências", f.ausencias.map((a) => linhaConta(`${a.quem.nome} · ${a.motivo} · ${formatarHora(a.de)}${a.ate ? ` às ${formatarHora(a.ate)}` : ""} · ficou ${a.substituto.nome}`, a.ate ? duracao(a.minutos) : "Não voltou"))) : null,
       f.movimentos.length ? parteDoRelatorio("Sangrias, suprimentos e saídas", f.movimentos.map((x) => linhaConta([formatarHora(x.em), MOVIMENTOS[x.tipo].nome, x.motivo, x.quem].filter(Boolean).join(" · "), formatarReais(x.centavos)))) : null,
       parteRecebido(f.resumo),
-      partesDoResumo(f.resumo)),
-    acoes: [{ texto: "Fechar" }, { texto: "Imprimir relatório", principal: true, textoEsperando: "Imprimindo…", aoClicar: () => window.loja.imprimirFechamento(f.uid) }],
+      partesDoResumo(f.resumo),
+      f.recebimentos && f.recebimentos.length ? parteDoRelatorio("Notas", f.recebimentos.map((r) => el("div", { class: "conta" },
+        el("span", {}, el("strong", {}, r.codigo || `nº ${r.id}`), ` ${[formatarHora(r.em), r.cliente, NOME_FORMA[r.pagamento]].filter(Boolean).join(" · ")}`, el("div", { class: "fraco pequeno" }, [`Vendeu: ${r.vendedor}`, r.quem ? `Recebeu: ${r.quem}` : ""].filter(Boolean).join(" · "))),
+        el("span", { class: "conta-nota" }, formatarReais(r.total_centavos), botaoNota(r.uid))))) : null),
+    acoes: [{ texto: "Fechar" }, NO_TELEFONE ? null : { texto: "Imprimir relatório", principal: true, textoEsperando: "Imprimindo…", aoClicar: () => window.loja.imprimirFechamento(f.uid) }].filter(Boolean),
   });
 }
 
@@ -196,8 +199,24 @@ async function abrirAreaDoDono(parte = parteDono) {
   document.getElementById("dono-pedidos").hidden = parte !== "pedidos";
   document.getElementById("dono-dia").hidden = parte !== "pedidos";
   document.getElementById("dono-fechamentos").hidden = parte !== "fechamentos";
+  document.getElementById("dono-dias").hidden = parte !== "dias";
+  document.getElementById("relatorio-periodo").hidden = parte !== "pedidos";
   campoDia.value = campoDia.value || diaDeHoje();
-  await (parte === "pedidos" ? carregarPedidosDaLoja() : carregarFechamentos());
+  await { pedidos: carregarPedidosDaLoja, dias: carregarDias, fechamentos: carregarFechamentos }[parte]();
+}
+
+// os relatórios diários: cada um fecha sozinho à meia-noite
+async function carregarDias() {
+  const { falha, daLoja, dias } = await window.loja.diasFechados();
+  if (parteDono !== "dias") return;
+  const nota = document.getElementById("relatorio-nota");
+  nota.hidden = daLoja && !falha;
+  nota.textContent = falha ? `Não consegui buscar os dias fechados. ${falha}` : "Ligue o chatbot na loja: é ele que fecha e guarda o relatório de cada dia, à meia-noite.";
+  const ver = (dia) => { campoDia.value = dia; return abrirAreaDoDono("pedidos"); };
+  substituir(document.getElementById("lista-dias"), dias.length ? dias.map((d) => el("tr", {},
+    el("td", {}, el("strong", {}, d.dia.split("-").reverse().join("/"))),
+    el("td", { class: "num" }, d.pedidos), el("td", { class: "num" }, d.vendas), el("td", { class: "num" }, el("strong", {}, formatarReais(d.total_centavos))),
+    el("td", { class: "num" }, el("button", { type: "button", class: "botao-link", onclick: comAviso(() => ver(d.dia)) }, "Ver relatório")))) : linhaVazia(5, "Nenhum dia fechado ainda. O primeiro fecha à meia-noite."));
 }
 
 document.getElementById("botao-fechar-caixa").addEventListener("click", comAviso(fecharCaixa));
@@ -213,18 +232,22 @@ async function carregarPedidosDaLoja() {
   const r = await window.loja.pedidosDoDia(dia);
   if (dia !== campoDia.value || parteDono !== "pedidos") return;            // mudou o dia enquanto buscava
   notaDoDono(r.falha, r.daLoja, "pedidos");
-  document.getElementById("botao-imprimir-dia").disabled = !r.pedidos.length;
-  const situacao = (p) => (p.situacao === "recebido" ? el("span", { class: "etiqueta ok" }, `Pago: ${NOME_FORMA[p.pagamento]}`) : p.situacao === "cancelado" ? el("span", { class: "etiqueta perigo" }, "Cancelado") : el("span", { class: "etiqueta alerta" }, "Esperando"));
+  document.getElementById("relatorio-periodo").textContent = r.fechado_em ? `Das 00:00 às 23:59. Fechado em ${formatarData(r.fechado_em)}.` : dia === diaDeHoje() ? "Desde as 00:00. Fecha sozinho às 23:59." : "Das 00:00 às 23:59.";
+  for (const id of ["botao-imprimir-dia", "botao-nota-dia"]) document.getElementById(id).disabled = !r.pedidos.length;
+  const situacao = (p) => (p.situacao === "recebido" ? el("span", { class: "etiqueta ok" }, `Pago: ${NOME_FORMA[p.pagamento]}${p.outro_dia ? ` em ${p.outro_dia}` : ""}`) : p.situacao === "cancelado" ? el("span", { class: "etiqueta perigo" }, "Cancelado") : el("span", { class: "etiqueta alerta" }, "Esperando"));
   substituir(document.getElementById("relatorio-pedidos"), r.pedidos.length ? r.pedidos.map((p) => el("tr", {},
-    el("td", {}, el("strong", {}, `${p.origem} ${p.codigo || `nº ${p.id}`}`), el("div", { class: "fraco pequeno" }, [formatarHora(p.feito_em), p.computador].filter(Boolean).join(" · "))),
-    el("td", {}, p.cliente || "Sem nome", el("div", { class: "fraco pequeno" }, p.vendedor)),
+    el("td", {}, el("strong", {}, `${p.origem} ${p.codigo || `nº ${p.id}`}`), el("div", { class: "fraco pequeno" }, [p.feito_hora, p.computador].filter(Boolean).join(" · "))),
+    el("td", {}, p.cliente || "Sem nome", p.responsaveis.length ? el("dl", { class: "responsaveis" }, p.responsaveis.map((x) => el("div", {}, el("dt", {}, x.papel), el("dd", {}, x.quem, x.hora ? el("span", { class: "fraco" }, ` ${x.hora}`) : null)))) : el("div", { class: "fraco pequeno" }, p.vendedor)),
     el("td", {}, p.itens.map((i) => el("div", {}, `${i.quantidade}× ${i.nome} (${i.descricao})`))),
-    el("td", { class: "num" }, el("strong", {}, formatarReais(p.total_centavos)), el("div", {}, situacao(p))))) : linhaVazia(4, "Nenhum pedido neste dia."));
+    el("td", { class: "num" }, el("strong", {}, formatarReais(p.total_centavos)), el("div", {}, situacao(p)), botaoNota(p.uid)))) : linhaVazia(4, "Nenhum pedido neste dia."));
   substituir(document.getElementById("relatorio-resumo"),
     parteDoRelatorio("Pedidos do dia", linhaConta("Todos", String(r.pedidos.length)),
       linhaConta(`Esperando pagamento (${r.esperando.pedidos})`, formatarReais(r.esperando.total_centavos)), linhaConta(`Cancelados (${r.cancelado.pedidos})`, formatarReais(r.cancelado.total_centavos))),
+    r.equipe.length ? parteDoRelatorio("Quem fez o quê", r.equipe.map((p) => linhaConta(p.nome, p.papeis.map((x) => `${x.papel}: ${x.vezes}`).join(" · "), "conta-equipe"))) : null,
     parteRecebido(r.resumo), r.resumo.vendas ? partesDoResumo(r.resumo) : null);
 }
 
 campoDia.addEventListener("change", comAviso(carregarPedidosDaLoja));
+document.getElementById("botao-imprimir-dia").hidden = NO_TELEFONE;
+document.getElementById("botao-nota-dia").addEventListener("click", comAviso(() => window.loja.abrirNotaDoDia(campoDia.value)));
 document.getElementById("botao-imprimir-dia").addEventListener("click", comAviso(() => window.loja.imprimirPedidosDoDia(campoDia.value)));

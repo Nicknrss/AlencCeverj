@@ -41,9 +41,10 @@ async function trazerDoZapPedidos(antiga, nova) {
 }
 
 class Chatbot {
+  // anexo: as telas do programa para o telefone, no mesmo endereço (telefone.js)
   // preferencias: { chatbotAqui(), robo() }; criarRobo e porta: trocados nos testes
-  constructor({ pasta, pastaAntiga, preferencias, aoMudar = () => {}, porta = PORTA, criarRobo }) {
-    Object.assign(this, { pasta, pastaAntiga, preferencias, aoMudar, porta });
+  constructor({ pasta, pastaAntiga, preferencias, aoMudar = () => {}, porta = PORTA, criarRobo, anexo = null }) {
+    Object.assign(this, { pasta, pastaAntiga, preferencias, aoMudar, porta, anexo });
     this.criarRobo = criarRobo || ((o) => require("./chatbot/src/robo.js").criarRobo(o));   // só carrega se for usar
     this.robo = null;
     this.ligando = null;
@@ -87,6 +88,7 @@ class Chatbot {
       const env = path.join(this.pasta, ".env");          // chaves da Meta, só para quem usa a API oficial
       if (fs.existsSync(env)) process.loadEnvFile(env);
       novo = this.criarRobo({ nomeLoja: LOJA, pastaDados: path.join(this.pasta, "dados", LOJA), pastaWhisper: path.join(this.pasta, "whisper") });
+      novo.anexo = this.anexo;
       await novo.iniciar(this.porta);
       this.robo = novo;
     } catch (erro) {

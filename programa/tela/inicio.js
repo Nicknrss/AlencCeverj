@@ -27,9 +27,11 @@ async function mostrarTela(nome) {
   if (nome === "inicio") await voltarAoInicio();
   telaAtual = nome;
   document.body.dataset.tela = nome;
+  mostrarQuemEsta();
   document.querySelectorAll(".nav button").forEach((botao) => {
     botao.classList.toggle("ativa", botao.dataset.tela === (nome === "consulta" && document.body.dataset.direta ? "caixa" : TIPOS_DE_VENDA.includes(nome) ? "consulta" : nome));
   });
+  if (NO_TELEFONE) document.querySelector(".nav .ativa")?.scrollIntoView({ inline: "nearest", block: "nearest" });
   document.querySelectorAll("[data-venda]").forEach((botao) => botao.setAttribute("aria-pressed", String(botao.dataset.venda === nome)));
   if (TIPOS_DE_VENDA.includes(nome)) ultimaVenda = nome;
   document.querySelector(".conteudo").scrollTo(0, 0);
@@ -40,6 +42,8 @@ async function mostrarTela(nome) {
   if (nome === "meus") abrirMeusOrcamentos().catch(falhar);
   if (nome === "caixa" || nome === "galpao") abrirTelaCaixa();
   if (nome === "produtos") abrirTelaProdutos();
+  if (nome === "estoque") abrirEstoque().catch(falhar);
+  if (nome === "chatbot") abrirPainelNoTelefone().catch(falhar);
   if (nome === "relatorio") abrirAreaDoDono().catch(falhar);
   if (nome === "historico") carregarHistorico().catch(falhar);
   if (nome === "configuracoes") abrirTelaConfiguracoes().catch(falhar);
@@ -85,6 +89,7 @@ document.getElementById("botao-gerar").addEventListener("click", () => gerarOrca
 document.getElementById("botao-galpao").addEventListener("click", () => gerarOrcamento(true));
 document.getElementById("botao-receber-ja").addEventListener("click", () => gerarOrcamento(false, true));
 document.querySelectorAll("[data-abrir]").forEach((botao) => botao.addEventListener("click", () => abrirPeloInicio(botao.dataset.abrir)));
+document.getElementById("ver-orcamento").addEventListener("click", () => document.querySelector(".painel-orcamento").scrollIntoView({ behavior: "smooth" }));
 document.getElementById("botao-limpar").addEventListener("click", limparOrcamento);
 document.getElementById("estado-catalogo").addEventListener("click", conferirAgora);
 document.getElementById("botao-novo-produto").addEventListener("click", () => abrirEditorProduto(null));
@@ -160,8 +165,9 @@ window.loja.aoMudarAtualizacao(aoMudarAtualizacao);
     ]);
     preferenciasTela = { impressoraCupom: preferencias.impressoraCupom, imprimirAoGerar: preferencias.imprimirAoGerar };
     document.getElementById("marca-loja").textContent = preferencias.nomeLoja;
-    document.getElementById("versao-programa").textContent = `Versão ${preferencias.versaoPrograma}`;
-    await sairDaPessoa();
+    document.getElementById("versao-programa").textContent = preferencias.versaoPrograma ? `Versão ${preferencias.versaoPrograma}` : "";
+    // no telefone, recarregar a página não tira a pessoa
+    if (window.loja.telefone) { await voltarAoInicio(); mostrarMenu(); } else await sairDaPessoa();
     aoMudarAtualizacao(atualizacao);
     await carregarCatalogo();
   } catch (erro) {

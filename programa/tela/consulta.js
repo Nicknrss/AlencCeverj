@@ -19,6 +19,12 @@ const MODALIDADES = [
   ["UNIDADE_COMERCIO", "unidade_comercio"],
 ];
 
+// um cadastro pode ter vários códigos de barras; alguns leitores tiram ou põem um zero na frente
+const codigosDoProduto = (p) => [p.codigo_barras, ...(p.outros_codigos || [])].filter(Boolean);
+const semZeros = (codigo) => String(codigo).replace(/^0+/, "");
+const temCodigo = (p, lido) => codigosDoProduto(p).some((c) => semZeros(c) === semZeros(lido));
+const eCodigoDeBarras = (texto) => /^\d{8,14}$/.test(texto.trim());
+
 // Converte um produto do JSON (preços em reais) para o formato que a tela usa (centavos).
 function produtoParaTela(produto) {
   const soUnidade = produto.embalagem === null;
@@ -35,6 +41,7 @@ function produtoParaTela(produto) {
     marca: produto.marca || "",
     volume: produto.volume || "",
     codigo_barras: produto.codigo_barras || "",
+    outros_codigos: produto.outros_codigos || [],
     observacao: produto.observacao || "",
     categoria: produto.categoria,
     so_unidade: soUnidade,
@@ -47,7 +54,7 @@ function produtoParaTela(produto) {
       oculto: soUnidade && (modalidade === "EMBALAGEM_NORMAL" || modalidade === "EMBALAGEM_COMERCIO"),
     })),
     nomeNormalizado: normalizar(produto.nome),
-    chaveBusca: normalizar(`${produto.codigo} ${produto.nome} ${produto.marca || ""} ${produto.categoria} ${produto.codigo_barras || ""}`),
+    chaveBusca: normalizar(`${produto.codigo} ${produto.nome} ${produto.marca || ""} ${produto.categoria} ${codigosDoProduto(produto).join(" ")}`),
   };
 }
 
@@ -102,8 +109,8 @@ function filtrarCatalogo(termo) {
   if (palavras.length === 0) return [];
   // leitor de código de barras: o número inteiro bate com um produto → só ele
   const barras = termo.trim();
-  if (/^\d{8,14}$/.test(barras)) {
-    const exato = catalogo.find((produto) => produto.codigo_barras === barras);
+  if (eCodigoDeBarras(barras)) {
+    const exato = catalogo.find((produto) => temCodigo(produto, barras));
     if (exato) return [exato];
   }
   const prioridade = (produto) =>
@@ -142,6 +149,7 @@ function destacar(texto, termo) {
 // 3. COMPONENTE DE BUSCA (igual à barra de endereço do navegador)
 // =====================================================================
 
+// Bipou ou digitou um produto que ninguém tem: oferece o cadastro (bipar.js).
 function criarBusca(campo, lista, aoEscolher) {
   let resultados = [];
   let selecionado = 0;
@@ -174,7 +182,9 @@ function criarBusca(campo, lista, aoEscolher) {
     });
 
     if (itens.length === 0) {
-      lista.replaceChildren(el("li", { class: "sugestao-vazia" }, `Nenhum produto encontrado para "${termo.trim()}".`));
+      substituir(lista, el("li", { class: "sugestao-vazia" },
+        el("span", {}, eCodigoDeBarras(termo) ? `O código ${termo.trim()} não está cadastrado.` : `Nenhum produto encontrado para "${termo.trim()}".`),
+        termo.trim().length > 1 ? el("button", { type: "button", class: "botao botao-secundario", onmousedown: (evento) => { evento.preventDefault(); cadastrar(); } }, icone("mais"), "Cadastrar produto") : null));
     } else {
       substituir(lista,
         ...itens,
@@ -200,6 +210,11 @@ function criarBusca(campo, lista, aoEscolher) {
     } else {
       campo.removeAttribute("aria-activedescendant");
     }
+  }
+
+  function cadastrar() {
+    fechar();
+    produtoNaoCadastrado(campo.value.trim(), aoEscolher);
   }
 
   function escolher(i) {
@@ -238,11 +253,19 @@ function criarBusca(campo, lista, aoEscolher) {
     } else if (evento.key === "Enter") {
       evento.preventDefault();
       if (aberta) escolher(selecionado);
+      else if (campo.value.trim().length > 1 && !filtrarCatalogo(campo.value).length) cadastrar();
     } else if (evento.key === "Escape") {
       if (!lista.hidden) fechar();
       else campo.value = "";
     }
   });
+
+  const camera = botaoLerCodigo((codigo) => {
+    campo.value = codigo;
+    resultados = filtrarCatalogo(codigo);
+    if (resultados.length) escolher(0); else cadastrar();
+  });
+  if (camera) { campo.after(camera); campo.classList.add("com-camera"); }
 
   return {
     limpar() { campo.value = ""; fechar(); },
@@ -314,7 +337,7 @@ function controleQuantidade(campo, aoMudar) {
 // Escolheu na busca. Na venda direta, bipou = já entra 1 unidade; bipar de novo soma mais uma.
 function escolherProduto(produto, lido) {
   const unidade = precoDe(produto, "UNIDADE_NORMAL");
-  const bipou = produto.codigo_barras && lido.trim() === produto.codigo_barras;
+  const bipou = eCodigoDeBarras(lido) && temCodigo(produto, lido.trim());
   if (vendaDireta && !atendente && bipou && unidade && unidade.valor_centavos !== null) {
     adicionarAoCarrinho(produto, unidade, 1);
     aviso(`${produto.nome}: + 1 unidade`);
@@ -418,7 +441,7 @@ function abrirProduto(produto) {
         el("div", {},
           el("div", { class: "produto-etiquetas" },
             el("span", { class: "etiqueta" }, `Código ${produto.codigo}`),
-            produto.codigo_barras ? el("span", { class: "etiqueta" }, `EAN ${produto.codigo_barras}`) : null),
+            produto.codigo_barras ? el("span", { class: "etiqueta" }, produto.outros_codigos.length ? plural(produto.outros_codigos.length + 1, "código de barras", "códigos de barras") : `EAN ${produto.codigo_barras}`) : null),
           el("h2", {}, produto.nome),
           el("p", {}, descricaoEmbalagem(produto)),
         ),
@@ -573,6 +596,10 @@ function desenharOrcamento() {
   document.body.dataset.direta = direta ? "sim" : "";
   desenharDiretaEmAndamento();
   document.getElementById("titulo-orcamento").textContent = direta ? "Venda direta" : corrigindo ? "Corrigir orçamento" : "Orçamento";
+  // no telefone o orçamento fica embaixo da busca: este botão leva até ele
+  const ver = document.getElementById("ver-orcamento");
+  ver.hidden = carrinho.length === 0;
+  ver.textContent = `Ver orçamento · ${plural(carrinho.length, "item", "itens")} · ${formatarReais(subtotal - centavosDoDesconto(subtotal))}`;
   document.getElementById("botao-gerar").disabled = carrinho.length === 0;
   document.getElementById("botao-gerar").textContent = direta ? "Receber" : corrigindo ? "Mandar corrigido para o caixa" : "Enviar para o caixa";
   document.getElementById("botao-galpao").textContent = corrigindo ? "Mandar corrigido para o galpão" : "Enviar para o galpão primeiro";
@@ -799,9 +826,7 @@ async function gerarOrcamento(paraGalpao, naHora = false) {
     if (corrigindo) {
       const pronto = await window.loja.corrigirOrcamento(corrigindo.uid, { ...pedido, versao: corrigindo.versao });
       esvaziarOrcamento();
-      document.getElementById("resultado-orcamento").replaceChildren(el("div", { class: "sucesso" }, el("p", {}, avisoDeCorrigido(pronto)),
-        el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-secundario", onclick: () => imprimirNotinha(pronto.orcamento.uid) }, icone("impressora"), "Imprimir a notinha"))));
-      if (!pronto.orcamento.galpao && preferenciasTela.imprimirAoGerar) await imprimirNotinha(pronto.orcamento.uid);
+      document.getElementById("resultado-orcamento").replaceChildren(el("div", { class: "sucesso" }, el("p", {}, avisoDeCorrigido(pronto))));
       return;
     }
     const orcamento = await window.loja.criarOrcamento(pedido);
@@ -826,11 +851,8 @@ async function gerarOrcamento(paraGalpao, naHora = false) {
         el("p", {}, el("strong", {}, `Orçamento ${orcamento.codigo} gerado`),
           ` · total ${formatarReais(orcamento.total_centavos)}`),
         el("p", { class: "fraco pequeno" }, `Atendido por ${orcamento.atendente.nome} (cód. ${orcamento.atendente.codigo}). ${orcamento.galpao ? "Foi para o galpão separar." : "Foi para o caixa."}`),
-        el("div", { class: "linha-acoes" },
-          el("button", { type: "button", class: "botao botao-secundario", onclick: () => imprimirNotinha(orcamento.id) }, icone("impressora"), "Imprimir a notinha")),
       ),
     );
-    if (!orcamento.galpao && preferenciasTela.imprimirAoGerar) await imprimirNotinha(orcamento.id);       // no galpão quem imprime são eles
   } catch (erro) {
     const mensagem = erroDoPrograma(erro);
     if (/autorização do desconto venceu/i.test(mensagem)) {
@@ -846,15 +868,10 @@ async function gerarOrcamento(paraGalpao, naHora = false) {
 // Preferências da impressão (carregadas no início e atualizadas em Configurações)
 let preferenciasTela = { impressoraCupom: "", imprimirAoGerar: true };
 
-// Logo depois de enviar para o caixa sai a notinha com os itens, para a pessoa buscar o que estiver por perto.
-// A nota com o preço e o Pix sai no caixa. O PDF só é feito pelo Histórico.
-async function imprimirNotinha(id) {
-  try {
-    await window.loja.imprimirNotinha(id);
-    aviso("Notinha dos itens impressa.");
-  } catch (erro) {
-    aviso(`O pedido foi enviado, mas a notinha não imprimiu: ${erroDoPrograma(erro)}`, true);
-  }
+// Enviar para o caixa ou para o galpão não imprime nada. A nota sai na hora de receber, se a pessoa disser que sim (caixa.js).
+// O PDF só é feito pelo Histórico.
+async function imprimirNota(uid) {
+  try { await window.loja.imprimirDoCaixa(uid); aviso("Nota impressa."); } catch (erro) { aviso(`A nota não imprimiu: ${erroDoPrograma(erro)}`, true); }
 }
 
 function botaoPdf(id, classe, conteudo) {
@@ -873,7 +890,18 @@ function botaoPdf(id, classe, conteudo) {
   return botao;
 }
 
+// a nota em PDF de um pedido: baixa no telefone, abre no computador
+function botaoNota(uid, conteudo = "Nota") {
+  const botao = el("button", { type: "button", class: "botao-link" }, conteudo);
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try { await window.loja.abrirNota(uid); } catch (erro) { aviso(erroDoPrograma(erro), true); } finally { botao.disabled = false; }
+  });
+  return botao;
+}
+
 function botaoImprimir(id, classe, conteudo) {
+  if (NO_TELEFONE) return null;
   const botao = el("button", { type: "button", class: classe }, conteudo);
   botao.addEventListener("click", async () => {
     botao.disabled = true;
@@ -976,7 +1004,7 @@ async function carregarHistorico() {
             el("td", {}, situacaoNoCaixa(o)),
             el("td", { class: "num" },
               botaoPdf(o.id, "botao-link", "PDF"),
-              " · ",
+              NO_TELEFONE ? null : " · ",
               botaoImprimir(o.id, "botao-link", "Imprimir")),
           ))),
   );

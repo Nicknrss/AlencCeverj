@@ -23,11 +23,12 @@ class Acesso {
     this.banco = banco;
     this.falhas = new Map();
     // código mostrado só na janela do programa: impede que um estranho crie o primeiro dono
-    this.codigoInicial = this.temUsuario() ? null : crypto.randomInt(100000, 1000000).toString();
+    banco.coluna("usuarios", "programa", "TEXT");      // código do funcionário no programa da loja
+    this.codigoInicial = this.temDono() ? null : crypto.randomInt(100000, 1000000).toString();
     this.errosCodigo = 0;
   }
 
-  temUsuario() { return this.banco.sql("SELECT COUNT(*) AS n FROM usuarios").get().n > 0; }
+  temDono() { return this.banco.sql("SELECT COUNT(*) AS n FROM usuarios WHERE papel = 'dono'").get().n > 0; }
 
   listar() { return this.banco.sql("SELECT id, nome, papel FROM usuarios ORDER BY nome").all(); }
 
@@ -62,10 +63,33 @@ class Acesso {
       throw new Error("Nome ou senha errados.");
     }
     this.falhas.delete(chave);
+    return this.abrirSessao(usuario.id, DURACAO);
+  }
+
+  abrirSessao(id, duracao) {
     const token = crypto.randomBytes(32).toString("base64url");
     this.banco.sql("DELETE FROM sessoes WHERE expira_em < ?").run(Date.now());
-    this.banco.sql("INSERT INTO sessoes VALUES (?, ?, ?)").run(hashToken(token), usuario.id, Date.now() + DURACAO);
-    return { token, duracao: DURACAO };
+    this.banco.sql("INSERT INTO sessoes VALUES (?, ?, ?)").run(hashToken(token), id, Date.now() + duracao);
+    return { token, duracao };
+  }
+
+  // Quem já entrou no programa da loja (código + senha de lá) entra aqui como a mesma pessoa, sem outra senha.
+  // Só o programa chama isto, com a chave dele. Assim o relatório mostra quem atendeu de verdade.
+  entrarPeloPrograma({ codigo, nome, dono }) {
+    const cod = String(codigo || "").trim().slice(0, 20);
+    const limpo = String(nome || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!cod || limpo.length < 2) throw new Error("Funcionário inválido.");
+    const papel = dono === true ? "dono" : "vendedor";
+    let u = this.banco.sql("SELECT * FROM usuarios WHERE programa = ?").get(cod);
+    const xara = this.banco.sql("SELECT * FROM usuarios WHERE nome = ?").get(limpo);
+    // já tinha acesso ao painel com este nome: é a mesma pessoa, a não ser que isso desse poder de dono a quem não é
+    if (!u && xara && !xara.programa && (papel === "dono" || xara.papel === "vendedor")) u = xara;
+    if (!u) {
+      const r = this.banco.sql("INSERT INTO usuarios (nome, senha, papel, programa) VALUES (?, ?, ?, ?)").run(xara ? `${limpo} (${cod})` : limpo, gerarSenha(crypto.randomBytes(24).toString("hex")), papel, cod);
+      u = { id: Number(r.lastInsertRowid) };
+    } else this.banco.sql("UPDATE usuarios SET papel = ?, programa = ?, nome = ? WHERE id = ?").run(papel, cod, !xara || xara.id === u.id ? limpo : u.nome, u.id);
+    if (papel === "dono") this.codigoInicial = null;
+    return this.abrirSessao(u.id, 12 * 3600000);
   }
 
   quem(token) {

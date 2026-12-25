@@ -2,6 +2,8 @@
 // Guarda conversas, pedidos, fila do caixa e fechamentos em PASTA_DADOS. O https fica na frente (Caddyfile).
 "use strict";
 
+process.env.TZ = process.env.TZ || "America/Sao_Paulo";      // o relatório do dia vai da meia-noite às 23:59 daqui
+
 const fs = require("node:fs");
 const path = require("node:path");
 

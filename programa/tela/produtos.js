@@ -132,7 +132,7 @@ function centavosDe(reais) {
 }
 
 function proximoCodigoDaTela() {
-  const maior = (catalogoBruto ? catalogoBruto.produtos : [])
+  const maior = [...(catalogoBruto ? catalogoBruto.produtos : []), ...pendentes]
     .reduce((m, p) => (/^\d+$/.test(p.codigo) ? Math.max(m, Number(p.codigo)) : m), 0);
   return String(maior + 1).padStart(4, "0");
 }
@@ -166,7 +166,7 @@ function desenharTabelaProdutos() {
   const lista = produtosComPendentes().filter((p) => {
     if (!inativos && !p.ativo && !p._pendente) return false;
     if (categoria && p.categoria !== categoria) return false;
-    const chave = normalizar(`${p.codigo} ${p.nome} ${p.marca || ""} ${p.categoria} ${p.codigo_barras || ""}`);
+    const chave = normalizar(`${p.codigo} ${p.nome} ${p.marca || ""} ${p.categoria} ${codigosDoProduto(p).join(" ")}`);
     return texto.every((palavra) => chave.includes(palavra));
   });
 
@@ -174,7 +174,9 @@ function desenharTabelaProdutos() {
   const corpo = document.getElementById("tabela-produtos");
   const paginacao = document.getElementById("paginacao-produtos");
   if (lista.length === 0) {
-    corpo.replaceChildren(el("tr", { class: "tabela-vazia" }, el("td", { colSpan: 9 }, "Nenhum produto encontrado.")));
+    const procurado = document.getElementById("filtro-produtos").value;
+    corpo.replaceChildren(el("tr", { class: "tabela-vazia" }, el("td", { colSpan: 9 }, el("p", {}, "Nenhum produto encontrado."),
+      cadastrarAgora(procurado, () => abrirEditorProduto(null, eCodigoDeBarras(procurado) ? { codigoBarras: procurado.trim() } : { nome: nomeBonito(procurado) })))));
     paginacao.replaceChildren();
     return;
   }
@@ -239,13 +241,40 @@ function abrirTelaProdutos() {
 
 // ---------- cadastro / edição ----------
 
-function abrirEditorProduto(existente) {
+// Vários códigos de barras num cadastro só: cada um lido (ou digitado + Enter) vira uma etiqueta.
+function campoDeCodigos(iniciais) {
+  let codigos = [...iniciais];
+  const campo = el("input", { class: "campo", type: "text", autocomplete: "off", inputMode: "numeric", maxLength: 14, placeholder: "Bipe ou digite e aperte Enter" });
+  const lista = el("div", { class: "codigos-lidos" });
+  const desenhar = () => substituir(lista, codigos.map((codigo) => el("span", { class: "etiqueta" }, codigo,
+    el("button", { type: "button", ariaLabel: `Tirar o código ${codigo}`, onclick: () => { codigos = codigos.filter((c) => c !== codigo); desenhar(); } }, "×"))));
+  const guardar = () => {
+    const lido = campo.value.replace(/\D/g, "");
+    if (!lido) return;
+    if (!eCodigoDeBarras(lido)) throw new Error("O código de barras precisa ter de 8 a 14 números.");
+    if (!codigos.includes(lido)) codigos.push(lido);
+    campo.value = "";
+    desenhar();
+  };
+  const tentar = () => { try { guardar(); } catch (erro) { aviso(erro.message, true); } };
+  campo.addEventListener("input", () => { campo.value = campo.value.replace(/\D/g, ""); });
+  campo.addEventListener("keydown", (evento) => { if (evento.key === "Enter") { evento.preventDefault(); evento.stopPropagation(); tentar(); } });
+  desenhar();
+  return {
+    elemento: el("div", { class: "campo-codigos" }, el("div", { class: "linha-codigo" }, campo, botaoLerCodigo((codigo) => { campo.value = codigo; tentar(); })), lista),
+    valores() { guardar(); return codigos; },
+  };
+}
+
+// modelo: produto parecido de onde copiar os dados. codigoBarras: o que foi bipado.
+// aoSalvar(codigo): veio de uma venda; salva na hora, com senha, em vez de ir para os pendentes.
+function abrirEditorProduto(existente, { modelo = null, nome = "", codigoBarras = "", aoSalvar = null } = {}) {
   const pendente = existente ? pendenteDe(existente.codigo) : null;
   // novo = ainda não está no GitHub (produto em branco ou "a adicionar" do rascunho)
   const novo = !existente || (pendente && pendente.acao === "adicionar");
   const emBranco = !existente;
-  const base = (pendente && pendente.produto) || existente || {
-    codigo: proximoCodigoDaTela(), nome: "", categoria: "", ativo: true,
+  const base = (pendente && pendente.produto) || existente || (modelo && { ...modelo, ...(nome ? { nome, marca: "" } : {}), codigo: proximoCodigoDaTela(), codigo_barras: codigoBarras, outros_codigos: [], observacao: "", ativo: true }) || {
+    codigo: proximoCodigoDaTela(), nome, categoria: "", ativo: true, codigo_barras: codigoBarras,
     embalagem: { tipo: "Fardo", quantidade: 12 },
     precos: { unidade: null, embalagem: null, embalagem_comercio: null, unidade_comercio: null },
   };
@@ -265,7 +294,7 @@ function abrirEditorProduto(existente) {
     marca: campo({ value: base.marca || "", maxLength: 60, placeholder: "Ex.: Heineken" }),
     volume: campo({ value: base.volume || "", maxLength: 30, placeholder: "Ex.: 350ml, 2L, 1kg" }),
     categoria: campo({ value: base.categoria, maxLength: 60, list: idCategorias, placeholder: "Escolha ou digite" }),
-    codigoBarras: campo({ value: base.codigo_barras || "", inputMode: "numeric", maxLength: 14, placeholder: "Opcional (pode usar o leitor)" }),
+    codigosBarras: campoDeCodigos(codigosDoProduto(base)),
     tipo: campo({ value: base.embalagem ? base.embalagem.tipo : "Fardo", maxLength: 30, list: idTipos }),
     quantidade: campo({ value: base.embalagem ? base.embalagem.quantidade : 12, inputMode: "numeric", maxLength: 4 }),
     unidade: campo({ class: "campo campo-dinheiro", value: reaisParaCampo(base.precos.unidade), inputMode: "decimal", placeholder: "não vende" }),
@@ -275,7 +304,6 @@ function abrirEditorProduto(existente) {
     observacao: el("textarea", { class: "campo", rows: 2, maxLength: 300, value: base.observacao || "", placeholder: "Aparece para quem consultar o produto (opcional)" }),
     ativo: el("input", { type: "checkbox", checked: base.ativo }),
   };
-  c.codigoBarras.addEventListener("input", () => { c.codigoBarras.value = c.codigoBarras.value.replace(/\D/g, ""); });
   c.quantidade.addEventListener("input", () => { c.quantidade.value = c.quantidade.value.replace(/\D/g, ""); });
 
   const rotuloEmbalagem = el("span", {}, "Embalagem");
@@ -327,13 +355,15 @@ function abrirEditorProduto(existente) {
   [c.unidade, c.embalagemComercio, c.quantidade, c.tipo].forEach((input) => input.addEventListener("input", atualizarVenda));
 
   function montarEntrada() {
+    const [principal = "", ...outros] = c.codigosBarras.valores();
     const entrada = {
       codigo: c.codigo.value.trim(),
       nome: c.nome.value,
       marca: c.marca.value,
       volume: c.volume.value,
       categoria: c.categoria.value,
-      codigo_barras: c.codigoBarras.value,
+      codigo_barras: principal,
+      outros_codigos: outros,
       observacao: c.observacao.value,
       ativo: c.ativo.checked,
       embalagem: emEmbalagem ? { tipo: c.tipo.value, quantidade: Number(c.quantidade.value) } : null,
@@ -350,16 +380,16 @@ function abrirEditorProduto(existente) {
     if (emEmbalagem && (!entrada.embalagem.tipo.trim() || !(entrada.embalagem.quantidade >= 2))) {
       throw new Error("Diga o tipo de embalagem e quantas unidades vêm nela (2 ou mais).");
     }
-    if (entrada.codigo_barras && !/^\d{8,14}$/.test(entrada.codigo_barras)) throw new Error("O código de barras precisa ter de 8 a 14 números.");
     if (Object.values(entrada.precos).every((v) => v === null)) throw new Error("Digite pelo menos um preço.");
-    const repetido = produtos.find((p) => p.codigo !== entrada.codigo && entrada.codigo_barras && p.codigo_barras === entrada.codigo_barras);
-    if (repetido) throw new Error(`Esse código de barras já é do produto ${repetido.codigo} ${repetido.nome}.`);
+    for (const codigo of codigosDoProduto(entrada)) {
+      const repetido = produtosComPendentes().find((p) => p.codigo !== entrada.codigo && p._pendente !== "excluir" && temCodigo(p, codigo));
+      if (repetido) throw new Error(`O código de barras ${codigo} já é do produto ${repetido.codigo} ${repetido.nome}.`);
+    }
     if (emBranco && (produtos.some((p) => p.codigo === entrada.codigo) || pendenteDe(entrada.codigo))) throw new Error(`O código ${entrada.codigo} já existe. Use outro.`);
-    const barrasPendente = pendentes.find((p) => p.produto && p.codigo !== entrada.codigo && entrada.codigo_barras && p.produto.codigo_barras === entrada.codigo_barras);
-    if (barrasPendente) throw new Error(`Esse código de barras já está no produto ${barrasPendente.codigo} (pendente).`);
     return entrada;
   }
 
+  let venda;
   const corpo = el("div", { class: "formulario" },
     listaCategorias, listaTipos,
     el("section", { class: "secao-form" },
@@ -370,12 +400,21 @@ function abrirEditorProduto(existente) {
         rotulo("Marca", c.marca, { classe: "c2" }),
         rotulo("Categoria", c.categoria, { classe: "c2", obrigatorio: true }),
         rotulo("Volume / tamanho", c.volume, { classe: "c2" }),
-        rotulo("Código de barras (EAN)", c.codigoBarras, { classe: "c2" }))),
+        el("div", { class: "rotulo c6" }, el("span", {}, "Códigos de barras"), c.codigosBarras.elemento,
+          el("span", { class: "dica" }, "Pode ter vários, se o preço é o mesmo (os sabores, por exemplo). Use o código da unidade, não o do fardo: na venda direta, cada bipe soma 1 unidade.")))),
+    modelo ? tabelaDeReferencia(modelo, (p) => {
+      emEmbalagem = p.embalagem !== null;
+      venda.querySelectorAll("button")[emEmbalagem ? 0 : 1].click();
+      if (p.embalagem) { c.tipo.value = p.embalagem.tipo; c.quantidade.value = p.embalagem.quantidade; }
+      c.unidade.value = reaisParaCampo(p.precos.unidade); c.embalagem.value = reaisParaCampo(p.precos.embalagem); c.embalagemComercio.value = reaisParaCampo(p.precos.embalagem_comercio); c.unidadeComercio.value = reaisParaCampo(p.precos.unidade_comercio);
+      atualizarVenda();
+      aviso(`Preços de ${p.nome} copiados. Ajuste se precisar.`);
+    }) : null,
     el("section", { class: "secao-form" },
       el("h3", {}, "Como é vendido"),
       el("div", { class: "grade" },
         el("div", { class: "c6" },
-          segmentado([{ valor: true, texto: "Em embalagem (fardo, caixa…) e unidade" }, { valor: false, texto: "Só por unidade" }], emEmbalagem,
+          venda = segmentado([{ valor: true, texto: "Em embalagem (fardo, caixa…) e unidade" }, { valor: false, texto: "Só por unidade" }], emEmbalagem,
             (v) => { emEmbalagem = v; atualizarVenda(); })),
         blocoEmbalagem)),
     el("section", { class: "secao-form" },
@@ -395,7 +434,7 @@ function abrirEditorProduto(existente) {
 
   abrirModal({
     titulo: emBranco ? "Novo produto" : `Editar ${base.codigo}`,
-    descricao: "A alteração vai para a lista de pendentes. Ela só vai para o GitHub quando você clicar em \"Salvar no GitHub\".",
+    descricao: aoSalvar ? "Confira o nome e os preços. Para salvar, precisa da senha do proprietário ou do administrativo." : "A alteração vai para a lista de pendentes. Ela só vai para o GitHub quando você clicar em \"Salvar no GitHub\".",
     larga: true,
     corpo,
     acoes: [
@@ -415,10 +454,16 @@ function abrirEditorProduto(existente) {
       },
       { texto: "Cancelar" },
       {
-        texto: emBranco ? "Adicionar à lista" : "Guardar alteração", principal: true,
-        aoClicar: (modal) => {
+        texto: aoSalvar ? "Salvar produto" : emBranco ? "Adicionar à lista" : "Guardar alteração", principal: true,
+        aoClicar: async (modal) => {
           const entrada = montarEntrada();
-          registrarAlteracao({ acao: novo ? "adicionar" : "editar", codigo: entrada.codigo, produto: entrada, nome: entrada.nome.trim() });
+          const alteracao = { acao: novo ? "adicionar" : "editar", codigo: entrada.codigo, produto: entrada, nome: entrada.nome.trim() };
+          if (aoSalvar) {
+            if (modelo && normalizar(entrada.nome) === normalizar(modelo.nome)) throw new Error("Mude o nome: já existe um produto com este.");
+            if (await salvarNaHora(alteracao)) { modal.fechar(); aoSalvar(entrada.codigo); }
+            return;
+          }
+          registrarAlteracao(alteracao);
           modal.fechar();
           aviso(`${entrada.codigo} ${entrada.nome.trim()} na lista de pendentes. Falta salvar no GitHub.`);
         },
@@ -426,5 +471,5 @@ function abrirEditorProduto(existente) {
     ].filter(Boolean),
   });
   atualizarVenda();
-  if (!novo) c.nome.focus();
+  if (!novo || modelo) c.nome.focus();
 }

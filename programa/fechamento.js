@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const MAXIMO_NA_LISTA = 60;
-const { soma, resumir, linhaDoRelatorio, relatorioDoDia } = require("./chatbot/src/relatorios.js");      // as mesmas contas do painel web
+const { soma, resumir, linhaDoRelatorio } = require("./chatbot/src/relatorios.js");      // as mesmas contas do painel web
 
 // sangria: dinheiro que sai da gaveta para o cofre. suprimento: dinheiro que entra (troco). saida: gasto pago com o dinheiro do caixa.
 const MOVIMENTOS = { sangria: "Sangria", suprimento: "Suprimento", saida: "Saída" };
@@ -129,7 +129,7 @@ class LivroCaixa {
   anotar(linha) {
     const aberto = this.ler();
     if (aberto.recebimentos.some((x) => x.uid === linha.uid)) return;
-    aberto.recebimentos.push(linhaDoRelatorio(linha));
+    aberto.recebimentos.push({ ...linhaDoRelatorio(linha), quem: linha.recebimento && linha.recebimento.quem ? linha.recebimento.quem.nome : "" });
     this.gravarAberto(aberto);
   }
 
@@ -164,4 +164,4 @@ class LivroCaixa {
   }
 }
 
-module.exports = { LivroCaixa, relatorioDoDia, MOVIMENTOS };
+module.exports = { LivroCaixa, MOVIMENTOS };

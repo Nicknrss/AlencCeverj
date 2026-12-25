@@ -23,10 +23,16 @@ async function abrirTelaConfiguracoes() {
   const [preferencias, admin] = await Promise.all([window.loja.obterPreferencias(), window.loja.estadoAdmin()]);
   estadoAtualizacao = await window.loja.estadoAtualizacao();
   mostrarSessao(admin.sessao);
+  const dono = Boolean(admin.sessao && admin.sessao.proprietario);
+  // no telefone: o tema é o do aparelho, a atualização é do computador, e só o dono muda o resto
+  if (window.loja.telefone) {
+    substituir(raiz, await cartaoFuncionarios(admin, preferencias), dono ? [NO_TELEFONE ? null : await cartaoImpressao(preferencias), cartaoCatalogo(preferencias), cartaoLoja(preferencias)] : null);
+    return;
+  }
   substituir(raiz,
     await cartaoFuncionarios(admin, preferencias),
     cartaoAparencia(preferencias),
-    await cartaoImpressao(preferencias),
+    NO_TELEFONE ? null : await cartaoImpressao(preferencias),
     cartaoAtualizacoes(),
     cartaoCatalogo(preferencias),
     cartaoLoja(preferencias),
@@ -76,7 +82,7 @@ async function cartaoImpressao(preferencias) {
   automatico.addEventListener("change", () => salvar({ imprimirAoGerar: automatico.checked }));
   return cartao("Impressão",
     linhaConfig("Impressora do cupom", "A térmica (ex.: ELGIN i9). O cupom sai com o Pix; na entrega sai a comanda e a nota.", selecao),
-    el("label", { class: "interruptor" }, automatico, "Imprimir sozinho: a notinha dos itens nas Vendas e a nota no Caixa"),
+    el("label", { class: "interruptor" }, automatico, "Ao receber, já deixar marcado \"Imprimir a nota: Sim\""),
     el("div", { class: "linha-acoes" },
       el("button", {
         type: "button", class: "botao botao-secundario",
@@ -199,7 +205,7 @@ function cartaoLoja(preferencias) {
     el("div", { class: "grade" },
       rotulo("Nome no topo do PDF", nome, { classe: "c4" }),
       el("div", { class: "c2 linha-acoes" }, el("button", { type: "button", class: "botao botao-secundario", onclick: salvar }, "Salvar"))),
-    linhaConfig("Pasta dos PDFs", preferencias.pastaPdfs,
+    window.loja.telefone ? null : linhaConfig("Pasta dos PDFs", preferencias.pastaPdfs,
       el("button", { type: "button", class: "botao botao-secundario", onclick: () => window.loja.abrirPastaPdfs() }, "Abrir pasta")));
 }
 
@@ -233,17 +239,17 @@ async function cartaoFuncionarios(admin, preferencias) {
       el("button", { type: "button", class: "botao botao-secundario", onclick: fecharAreaProprietario }, "Fechar área")),
     el("section", { class: "cartao" },
       el("div", { class: "cartao-titulo" }, "Funcionários",
-        el("span", { class: "fraco" }, "Ficam só neste computador."),
+        el("span", { class: "fraco" }, NO_TELEFONE ? "Os mesmos do computador do chatbot." : "Ficam só neste computador."),
         el("div", { class: "acoes" },
           el("button", { type: "button", class: "botao botao-secundario", onclick: () => editarFuncionario(null) }, icone("mais"), "Novo funcionário"))),
       el("div", { class: "tabela-rolagem" },
         el("table", { class: "tabela" },
           el("thead", {}, el("tr", {},
-            el("th", {}, "Código"), el("th", {}, "Nome"), el("th", {}, "Cargo"), el("th", { class: "num" }, "Desconto máximo"), el("th", {}, "Mexe em produtos"), el("th", {}))),
+            el("th", {}, "Código"), el("th", {}, "Nome"), el("th", {}, "Funções"), el("th", { class: "num" }, "Desconto máximo"), el("th", {}, "Mexe em produtos"), el("th", {}))),
           el("tbody", {}, usuarios.map((u) => el("tr", {},
             el("td", {}, el("span", { class: "etiqueta" }, u.codigo)),
             el("td", {}, el("strong", {}, u.nome), u.id === sessao.id ? el("span", { class: "fraco" }, " (você)") : null),
-            el("td", {}, el("span", { class: `etiqueta${u.proprietario ? " destaque" : ""}` }, u.cargo)),
+            el("td", {}, el("div", { class: "etiquetas" }, u.cargos.map((c) => el("span", { class: `etiqueta${c === "Proprietário" ? " destaque" : ""}` }, c)))),
             el("td", { class: "num" }, `${String(u.descontoMaximo).replace(".", ",")}%`),
             el("td", {}, u.podeCadastrar ? "Sim" : el("span", { class: "fraco" }, "Não")),
             el("td", { class: "num" },
@@ -263,8 +269,7 @@ async function cartaoFuncionarios(admin, preferencias) {
           ))))),
     ),
     cartaoPix(preferencias),
-    cartaoRobo(preferencias),
-    cartaoGithub(preferencias),
+    window.loja.telefone ? null : [await cartaoTelefones(), cartaoRobo(preferencias), cartaoGithub(preferencias)],
   );
 }
 
@@ -295,6 +300,25 @@ function cartaoPix(preferencias) {
     el("div", { class: "linha-acoes" },
       el("button", { type: "button", class: "botao botao-principal", onclick: salvar }, "Salvar Pix"),
       el("span", { class: "fraco pequeno" }, "Deixe a chave vazia para não imprimir Pix.")));
+}
+
+// Quem aponta a câmera para o QR Code libera o próprio telefone; depois entra com o código e a senha de sempre.
+async function cartaoTelefones() {
+  const corpo = el("div", { class: "cartao-corpo" });
+  const mudar = (funcao) => async () => { try { const novo = await funcao(); if (novo) desenhar(novo); } catch (erro) { aviso(erroDoPrograma(erro), true); } };
+  const trocar = mudar(async () => (await confirmarAcao({ titulo: "Desconectar todos os telefones?", descricao: "O QR Code atual deixa de valer. Cada pessoa precisa apontar a câmera para o novo.", botao: "Desconectar todos", perigo: true })) && window.loja.trocarConvite());
+  function desenhar({ ligado, enderecos, aparelhos }) {
+    if (!ligado) { substituir(corpo, el("p", {}, "Os telefones usam o computador onde o chatbot funciona. Ligue o chatbot neste computador, ou abra esta tela no computador dele.")); return; }
+    substituir(corpo,
+      el("p", {}, "Vendas, Caixa e Galpão também funcionam no telefone. No Wi-Fi da loja, a pessoa aponta a câmera para o QR Code e entra com o código e a senha dela. Mostre só para funcionários."),
+      enderecos.length ? el("div", { class: "telefones-qr" }, enderecos.slice(0, 2).map((e) => el("figure", {}, el("img", { src: e.qr, alt: `QR Code de ${e.url}`, width: 180, height: 180 }), el("figcaption", {}, el("strong", {}, e.fora ? "De qualquer lugar" : "No Wi-Fi da loja"), el("span", { class: "fraco pequeno" }, e.url)))))
+        : el("p", { class: "mensagem alerta" }, "Este computador está sem rede. Ligue no Wi-Fi ou no cabo da loja."),
+      aparelhos.length ? el("div", { class: "lista-telefones" }, aparelhos.map((a) => linhaConfig(a.pessoa || "Ninguém entrou ainda", `${a.nome}, liberado em ${formatarData(a.desde)}`,
+        el("button", { type: "button", class: "botao botao-secundario", onclick: mudar(() => window.loja.removerTelefone(a.id)) }, "Desconectar")))) : el("p", { class: "fraco" }, "Nenhum telefone liberado ainda."),
+      aparelhos.length ? el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-perigo", onclick: trocar }, "Trocar o QR Code e desconectar todos")) : null);
+  }
+  desenhar(await window.loja.telefones());
+  return el("section", { class: "cartao" }, el("div", { class: "cartao-titulo" }, "Telefones"), corpo);
 }
 
 function cartaoRobo(preferencias) {
@@ -374,11 +398,14 @@ async function editarFuncionario(usuario) {
     aviso(erroDoPrograma(erro), true);
     return;
   }
-  const idCargos = "lista-cargos";
   const codigo = el("input", { class: "campo", type: "text", maxLength: 10, value: novo ? extras.proximoCodigo : usuario.codigo });
   codigo.addEventListener("input", () => { codigo.value = codigo.value.toUpperCase(); });
   const nome = el("input", { class: "campo", type: "text", maxLength: 60, value: novo ? "" : usuario.nome });
-  const cargo = el("input", { class: "campo", type: "text", maxLength: 40, list: idCargos, value: novo ? "Vendedor" : usuario.cargo, placeholder: "Escolha ou digite" });
+  // uma pessoa pode ter várias funções
+  const atuais = novo ? ["Vendedor"] : usuario.cargos;
+  const marcas = extras.cargos.map((c) => el("input", { type: "checkbox", value: c, checked: atuais.includes(c) }));
+  const outra = el("input", { class: "campo", type: "text", maxLength: 40, placeholder: "Ex.: Entregador" });
+  const escolhidas = () => [...marcas.filter((m) => m.checked).map((m) => m.value), outra.value.trim()].filter(Boolean);
   const senha = el("input", { class: "campo", type: "password", autocomplete: "new-password", placeholder: novo || !usuario.temSenha ? "" : "Deixe vazio para manter a atual" });
   const repetir = el("input", { class: "campo", type: "password", autocomplete: "new-password" });
   const limite = el("input", { class: "campo campo-dinheiro", type: "text", inputMode: "decimal", value: novo ? "0" : String(usuario.descontoMaximo).replace(".", ",") });
@@ -386,32 +413,31 @@ async function editarFuncionario(usuario) {
   const pedeSenha = novo || !usuario.temSenha;
   const camposSenha = [rotulo(pedeSenha ? "Senha" : "Senha nova", senha, { classe: "c3", obrigatorio: pedeSenha, dica: "Pelo menos 4 caracteres." }), rotulo("Repita a senha", repetir, { classe: "c3", obrigatorio: pedeSenha })];
 
-  // o que o cargo pode (igual à tabela PERMISSOES do seguranca.js)
+  // o que as funções marcadas podem, juntas (igual às tabelas do seguranca.js)
   const atualizar = () => {
-    const c = normalizar(cargo.value.trim());
-    const p = c === "proprietario";
+    const tem = (...nomes) => escolhidas().some((c) => nomes.includes(normalizar(c)));
+    const p = tem("proprietario");
     limite.readOnly = p;
     if (p) limite.value = "100";
-    permissoes.textContent = p
-      ? "Proprietário: qualquer desconto, cadastra/edita/exclui produtos e gerencia funcionários, Pix e token."
-      : c === "administrativo"
-        ? "Administrativo: monta orçamentos, consulta preços e cadastra/edita/exclui produtos."
-        : c === "gerente" ? "Gerente: autoriza descontos até o limite dele, com código e senha."
-          : c === "caixa" ? "Caixa: abre só o Caixa."
-            : c === "galpao" ? "Galpão: abre só o Galpão."
-              : "Faz orçamentos e abre também o Caixa. Dá desconto sozinho até o limite acima.";
+    const vende = escolhidas().some((c) => !["caixa", "galpao"].includes(normalizar(c)));
+    const partes = [vende ? "Vendas" : "", vende || tem("caixa") ? "Caixa" : "", tem("galpao") ? "Galpão" : ""].filter(Boolean);
+    permissoes.textContent = !escolhidas().length ? "Marque pelo menos uma função."
+      : p ? "Abre tudo: qualquer desconto, produtos, estoque, funcionários, Pix e a Área do dono."
+        : tem("administrativo") ? "Abre tudo, menos a Área do dono. Cadastra produtos e autoriza cancelamentos e descontos até o limite acima."
+          : tem("gerente") ? "Abre tudo, menos a Área do dono. Autoriza cancelamentos e descontos até o limite acima. Não cadastra produtos."
+            : `Abre: ${partes.join(", ")}.${partes.length > 1 ? " Usa uma parte de cada vez e troca pelo início, sem pôr a senha de novo." : ""}${vende ? " Dá desconto sozinho até o limite acima." : ""}`;
   };
-  cargo.addEventListener("input", atualizar);
+  for (const campo of [...marcas, outra]) campo.addEventListener("input", atualizar);
 
   abrirModal({
     titulo: novo ? "Novo funcionário" : `Editar ${usuario.nome}`,
     descricao: "O código é o usuário. Com ele e a senha, a pessoa entra no programa.",
     corpo: el("div", { class: "formulario" },
-      el("datalist", { id: idCargos }, extras.cargos.map((c) => el("option", { value: c }))),
       el("div", { class: "grade" },
         rotulo("Código", codigo, { classe: "c2", obrigatorio: true, dica: novo ? "Sugerido; pode trocar." : "Só o proprietário muda." }),
         rotulo("Nome", nome, { classe: "c4", obrigatorio: true }),
-        rotulo("Cargo", cargo, { classe: "c3", obrigatorio: true, dica: "Proprietário, Administrativo, Gerente, Caixa, Vendedor, Funcionário… ou outro." }),
+        el("fieldset", { class: "funcoes c6" }, el("legend", { class: "obrigatorio" }, "Funções"), el("div", { class: "funcoes-lista" }, marcas.map((m) => el("label", { class: "funcao" }, m, m.value))), el("span", { class: "dica" }, "Marque todas as que a pessoa faz.")),
+        rotulo("Outra função", outra, { classe: "c3" }),
         rotulo("Desconto máximo (%)", limite, { classe: "c3" }),
         permissoes,
         camposSenha)),
@@ -427,7 +453,7 @@ async function editarFuncionario(usuario) {
             id: novo ? undefined : usuario.id,
             codigo: codigo.value,
             nome: nome.value,
-            cargo: cargo.value,
+            cargos: escolhidas(),
             senha: senha.value || undefined,
             descontoMaximo,
           });

@@ -279,4 +279,15 @@ dialog.folha[open] { display: grid; gap: 8px; max-height: min(640px, 80dvh); ove
 .abas.tres { display: grid; grid-template-columns: repeat(3, 1fr); }
 @media (min-width: 900px) { .abas.tres { grid-template-columns: repeat(3, 180px); padding-left: 16px; } }
 .contas { display: grid; gap: 8px; } .contas .linha { justify-content: space-between; flex-wrap: nowrap; } .contas .total { font-size: 1.15rem; padding-top: 8px; border-top: 1px solid var(--borda); }
+.dias-fechados > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--destaque); cursor: pointer; }
 .fechamento-botao { width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.so-audio { margin: 10px 16px 0; }
+.motivo { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.lista-item .motivo { font-size: .8125rem; }
+.responsaveis { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; }
+.responsaveis span { white-space: nowrap; }
+.nota-pdf { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; color: var(--destaque); }
+
+/* telefone: quem espera e o motivo numa linha inteira; os botões embaixo */
+.agora:has(.chama) { flex-wrap: wrap; }
+.agora .chama { flex-basis: 100%; }

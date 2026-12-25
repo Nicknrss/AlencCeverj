@@ -4,8 +4,8 @@
 
 # Alencar Central — Cervejão Alencar
 
-**Programa de orçamentos, balcão e televendas para Windows.**
-Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até 1 minuto — e o programa continua funcionando sem internet.
+**O programa da loja inteira: vendas, entrega, WhatsApp, galpão, caixa, estoque e relatórios do dono.**
+Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a todos os computadores em até 1 minuto, e a loja continua vendendo sem internet.
 
 [![Versão](https://img.shields.io/github/v/release/Nicknrss/AlencCeverj?label=vers%C3%A3o&color=0f766e)](https://github.com/Nicknrss/AlencCeverj/releases/latest)
 [![Catálogo conferido](https://github.com/Nicknrss/AlencCeverj/actions/workflows/conferir-catalogo.yml/badge.svg)](https://github.com/Nicknrss/AlencCeverj/actions/workflows/conferir-catalogo.yml)
@@ -23,31 +23,119 @@ Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até
 
 ## ✨ O que o programa faz
 
-| | |
-|---|---|
-| 🔎 **Consulta e orçamento (balcão)** | Busca por nome, código, marca ou **código de barras** (funciona com leitor). Quantidade por unidade, fardo/caixa e preço de comércio. |
-| 📋 **Orçamento por lista** | Cola a lista do cliente (`2 fardos coca 2l`, `heineken 269 x3`…) e o programa acha os produtos. Você confere e ajusta antes de adicionar. |
-| 🛵 **Vendas > Entrega** | Pedido com entrega: cliente, endereço, pagamento (Pix, dinheiro com troco, cartão) e taxa. Imprime a **comanda do entregador** e a **nota do cliente**. |
-| 🧾 **Cupom com Pix** | Impressora térmica (ex.: Elgin i9) com **QR Code do Pix já com o valor**. O PDF também sai com o QR. *Não é documento fiscal.* |
-| 👥 **Funcionários e cargos** | Cada pessoa entra com código e senha e abre só o que é do cargo dela. Cada orçamento registra **quem atendeu**. |
-| 🏷️ **Desconto especial** | Até o limite (%) do vendedor, direto. Acima dele, com código e senha do patrão. O cupom mostra quem autorizou. |
-| 📦 **Cadastro de produtos** | Cadastrar, editar e excluir num **rascunho**; tudo vai para o GitHub de uma vez, com a senha de quem pode. |
-| ⏱️ **Preços sempre em dia** | Confere o GitHub **a cada minuto**, sem API, e guarda uma cópia para trabalhar **sem internet**. |
-| 🔄 **Atualiza sozinho** | Ao abrir, procura versão nova nos Releases, baixa e avisa "Reiniciar e atualizar". |
-| 🌓 **Claro e escuro** | Tema claro, escuro ou igual ao Windows. Barra lateral recolhível (Ctrl+B). |
+> Este texto descreve a próxima versão. A que está em Releases (2.0.0) ainda não tem caixa, galpão, chatbot, estoque nem telefone.
+
+| Parte | Para quem | Resumo |
+|---|---|---|
+| 🔎 **Vendas** | Vendedor | Balcão, entrega, WhatsApp e os próprios orçamentos |
+| 📦 **Galpão** | Galpão | Pega o pedido, separa item por item e libera para o caixa |
+| 💵 **Caixa** | Caixa e vendedor | Recebe, faz venda direta, controla a gaveta e fecha |
+| 💬 **WhatsApp** | Vendedor | Robô que lê a lista por texto ou áudio e responde com os preços |
+| 📊 **Área do dono** | Proprietário | Relatório de cada dia, das 00:00 às 23:59, e fechamentos do caixa |
+| 🗃️ **Estoque** | Chefia | Entradas, saídas, contagem e aviso de acabando |
+| 🏷️ **Produtos** | Proprietário e Administrativo | Cadastro, preços e códigos de barras |
+| 📱 **Telefone** | Todos | As mesmas telas e regras, liberadas por QR Code |
+
+<details open>
+<summary><b>Vendas</b></summary>
+
+- Busca por nome, código, marca ou **código de barras**, com leitor ou com a câmera do telefone.
+- **Não achou o produto?** Dá para cadastrar na hora. O programa mostra os parecidos com os preços, para usar um deles ou começar a partir dele. Salvar pede a senha de quem pode.
+- Preço por unidade, por fardo ou caixa, e preço de comércio.
+- **Orçamento por lista**: cole `2 fardos coca 2l`, `heineken 269 x3`… e confira o que o programa entendeu.
+- **Entrega**: cliente, endereço, taxa, Pix, cartão ou dinheiro com troco. Acompanha *Saiu para entrega* e *Entregue*.
+- **Desconto** até o limite de cada pessoa. Acima dele, com código e senha da chefia.
+- Manda para o **caixa**, para o **galpão primeiro**, ou recebe na hora.
+- Cada orçamento tem um **código próprio** de 5 letras e números. O vendedor pesquisa, altera e manda corrigido enquanto não foi pago, e só vê os dele.
+</details>
+
+<details open>
+<summary><b>Galpão</b></summary>
+
+- Os pedidos aparecem sozinhos. Quem pega fica como **responsável**, e o nome aparece para o vendedor e para o caixa.
+- Os itens são marcados na tela, sem precisar de papel.
+- Se o pedido mudar no meio, um aviso mostra **o que tirar e o que pôr**.
+</details>
+
+<details open>
+<summary><b>Caixa</b></summary>
+
+- Recebe os orçamentos de todos os vendedores e do WhatsApp, de qualquer computador da loja. Dois caixas não recebem o mesmo pedido.
+- **Venda direta**: bipou, entrou. Para quem passa sem vendedor.
+- Pix, cartão ou dinheiro, com o troco calculado. No fim, pergunta se imprime a nota.
+- **Abertura** com o dinheiro da gaveta, **sangria**, **suprimento** e **saída** com motivo.
+- **Fechamento às cegas**: quem está no caixa conta o dinheiro e não vê se faltou ou sobrou. Só o dono vê.
+- **Troca de operador** com motivo (intervalo, almoço, fim do turno) e o tempo de cada ausência.
+- Tirar um pedido da fila exige a senha da chefia.
+</details>
+
+<details open>
+<summary><b>WhatsApp (chatbot)</b></summary>
+
+- Entende a lista por **texto ou áudio**, responde com os itens e os preços do dia, e pergunta o que faltar: quantidade, entrega ou retirada, endereço e pagamento.
+- O cliente confere e responde SIM. **Quem confirma o pedido é sempre alguém da loja.**
+- Aceita correção no meio ("troca a coca por guaraná") e lembra o cadastro de quem já comprou.
+- Mostra quem precisa de uma pessoa: verde, amarelo (só fala por áudio) ou vermelho (não se entenderam), com o tempo de espera. O cliente não vê isso.
+- Qualquer pessoa pode **assumir** a conversa, e o robô pausa.
+- Relatório por vendedor: vendas, o que não foi para frente e por quê.
+- **Sem IA de nuvem e sem custo por mensagem**: tudo roda no computador da loja, inclusive a transcrição do áudio.
+</details>
+
+<details open>
+<summary><b>Área do dono</b></summary>
+
+- **Relatório do dia, das 00:00 às 23:59.** À meia-noite ele fecha sozinho e fica guardado no computador do chatbot, ou no servidor, se a loja usar um. Se estava desligado, fecha ao ligar.
+- Total por forma de pagamento, vendedor, origem (balcão, entrega, WhatsApp, venda direta) e produto.
+- O dinheiro conta no dia em que foi **pago**. Pedido das 23:50 pago às 00:10 fica esperando num dia e pago no outro.
+- **Responsáveis** em cada pedido, com hora: quem atendeu, corrigiu, autorizou desconto, separou, liberou, recebeu, entregou ou cancelou. E o resumo **Quem fez o quê**.
+- **Dias fechados** e **fechamentos** de todos os caixas, com a diferença da gaveta.
+- PDF leve de cada pedido e do dia inteiro. Também abre no **painel web**.
+- Só o proprietário entra, com a senha toda vez.
+</details>
+
+<details open>
+<summary><b>Estoque, produtos e funcionários</b></summary>
+
+- **Estoque** em fardos e unidades: entrada, saída, contagem, mínimo e histórico de quem lançou. Por enquanto não desconta nem bloqueia a venda.
+- **Produtos**: cadastrar, editar e excluir num rascunho; tudo vai para o GitHub de uma vez. Um cadastro aceita **vários códigos de barras**.
+- **Funcionários com mais de uma função**: a mesma pessoa pode ser caixa, vendedor e galpão. Abre tudo o que cada função abre, uma parte de cada vez, sem digitar a senha de novo.
+</details>
+
+<details open>
+<summary><b>E também</b></summary>
+
+- Impressora térmica, com **QR Code do Pix já com o valor**. Só no computador: o telefone não imprime e abre a nota em PDF.
+- O nome de quem está usando aparece no alto de todas as telas.
+- Preços conferidos a cada minuto, com cópia para trabalhar **sem internet**.
+- Procura versão nova ao abrir e avisa "Reiniciar e atualizar".
+- Tema claro, escuro ou igual ao Windows.
+</details>
+
+### O que ele não faz
+
+- **Não emite nota fiscal.** O cupom e o PDF são controle interno.
+- **Não confere o Pix nem o cartão**: quem está no caixa confirma o pagamento.
+- O estoque ainda não trava a venda.
+- O telefone usa a rede da loja. Fora dela, o dono precisa do [servidor na internet](servidor/LEIA-ME.md).
 
 ## 📸 Telas
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/imagens/televendas.png" alt="Televendas"><br><sub><b>Televendas</b> — cliente, entrega e pedidos do dia</sub></td>
-    <td width="50%"><img src="docs/imagens/lista.png" alt="Orçamento por lista"><br><sub><b>Orçamento por lista</b> — conferência de cada linha</sub></td>
+    <td width="50%"><img src="docs/imagens/entrega.png" alt="Entrega"><br><sub><b>Entrega</b>: cliente, endereço, pagamento e pedidos do dia</sub></td>
+    <td width="50%"><img src="docs/imagens/lista.png" alt="Orçamento por lista"><br><sub><b>Orçamento por lista</b>: conferência de cada linha</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/imagens/produtos.png" alt="Produtos"><br><sub><b>Produtos</b> — alterações pendentes até salvar no GitHub</sub></td>
-    <td width="50%"><img src="docs/imagens/configuracoes.png" alt="Configurações"><br><sub><b>Configurações</b> — tema escuro, impressão e atualizações</sub></td>
+    <td width="50%"><img src="docs/imagens/galpao.png" alt="Galpão"><br><sub><b>Galpão</b>: quem está separando cada pedido</sub></td>
+    <td width="50%"><img src="docs/imagens/caixa.png" alt="Caixa"><br><sub><b>Caixa</b>: orçamentos esperando e venda direta</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/imagens/dono.png" alt="Área do dono"><br><sub><b>Área do dono</b>: relatório do dia com responsáveis</sub></td>
+    <td width="50%"><img src="docs/imagens/funcionarios.png" alt="Funcionários"><br><sub><b>Funcionários</b>: mais de uma função por pessoa</sub></td>
   </tr>
 </table>
+
+<div align="center"><img src="docs/imagens/telefone.png" alt="No telefone: início, galpão e Área do dono" width="820"><br><sub><b>No telefone</b>: início, galpão e Área do dono (nomes e pedidos de exemplo)</sub></div>
 
 ---
 
@@ -60,7 +148,7 @@ Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até
 ## 🚀 Primeiros passos (uma vez em cada computador)
 
 1. **Configurações → Cadastrar o primeiro proprietário** (código, nome e senha).
-2. **Novo funcionário** para cada pessoa: código, nome, senha, **cargo** e desconto máximo.
+2. **Novo funcionário** para cada pessoa: código, nome, senha, **funções** (uma ou várias) e desconto máximo.
 3. **Impressão:** escolha a impressora térmica e clique em **Imprimir cupom de teste**.
 4. **Pix do cupom** (área do proprietário): chave, nome de quem recebe e cidade.
 5. **GitHub** (área do proprietário): cole o token para poder cadastrar produtos pelo programa — veja [Token do GitHub](#-token-do-github).
@@ -72,10 +160,39 @@ Os preços ficam aqui no GitHub e chegam a todos os computadores da loja em até
 <summary><b>Vendas > Balcão</b></summary>
 
 - Digite o nome, código ou passe o leitor de código de barras. `/` ou `Ctrl+K` volta para a busca.
+- Bipou ou digitou e não achou? **Cadastrar produto** abre os parecidos. Use um deles, ponha o código bipado num que já existe, ou crie um novo. Salvar pede a senha do Proprietário ou do Administrativo.
 - No produto aberto: quantidade por modalidade (unidade, fardo, comércio) e **Enter** adiciona.
 - **Aplicar desconto especial**: % ou R$, motivo, código e senha de quem autoriza.
-- **Enviar para o caixa**, **Enviar para o galpão primeiro** ou **Receber agora (venda direta)**. Cada orçamento ganha um código próprio, impresso na notinha.
-- **Meus orçamentos**: pesquise pelo código, altere e mande corrigido enquanto não foi pago. Se o galpão já imprimiu, ele recebe o que tirar e o que pôr e imprime de novo.
+- **Enviar para o caixa**, **Enviar para o galpão primeiro** ou **Receber agora (venda direta)**. Enviar não imprime nada; ao receber, o programa pergunta **Imprimir a nota? Sim ou Não**. Cada orçamento ganha um código próprio.
+- **Meus orçamentos**: pesquise pelo código, altere e mande corrigido enquanto não foi pago. Se o galpão já pegou, ele vê o que tirar e o que pôr.
+</details>
+
+<details>
+<summary><b>No telefone (Vendas, Caixa e Galpão)</b></summary>
+
+1. No computador onde o chatbot funciona: **Configurações → área do proprietário → Telefones**.
+2. No Wi-Fi da loja, a pessoa aponta a câmera para o QR Code e entra com o código e a senha dela. Dá para pôr um atalho na tela inicial.
+3. O nome de quem está usando aparece no alto de todas as telas, no computador e no telefone.
+
+- Cada pessoa que recebe pelo telefone tem o próprio caixa, com abertura e fechamento. O dono vê todos na Área do dono.
+- O telefone não imprime. No lugar, cada pedido tem a sua **nota em PDF** (controle interno, não é documento fiscal): cada um abre as de hoje que fez ou recebeu, e o dono abre todas.
+- O botão de código de barras abre a câmera: tire uma foto do código. A leitura é feita no próprio telefone.
+- Perdeu um telefone? **Desconectar** ou **Trocar o QR Code e desconectar todos**.
+- Use o Wi-Fi dos funcionários, não o dos clientes: na rede da loja a conexão não é criptografada.
+- Só no computador: token do GitHub, atualização do programa e onde o chatbot funciona.
+</details>
+
+<details>
+<summary><b>Estoque (Gerente, Administrativo e Proprietário)</b></summary>
+
+Entrada, saída e contagem em fardos e unidades, com quem lançou e quando. Precisa do chatbot ligado na loja, porque fica guardado no computador dele. Por enquanto a venda não desconta nem é bloqueada.
+
+</details>
+
+<details>
+<summary><b>Galpão</b></summary>
+
+**Separar este pedido** deixa a pessoa como responsável: o nome aparece para o galpão, o caixa e o vendedor, e ninguém mais pega o mesmo pedido (só com **Assumir no lugar**). Os itens são marcados na tela; imprimir é opcional, só no computador.
 </details>
 
 <details>
@@ -103,14 +220,14 @@ uma duzia amstel latao
 1. Cliente e endereço (obrigatórios), telefone, número, bairro, complemento e referência.
 2. Itens pela busca ou **Colar lista**.
 3. Pagamento: **Pix**, **Dinheiro** (com "troco para" — o programa calcula quanto levar) ou **Cartão**; taxa de entrega e observação.
-4. **Enviar para o caixa** ou **Enviar para o galpão primeiro** → **comanda de entrega** + **nota do cliente** (com QR do Pix quando for Pix).
+4. **Enviar para o caixa** ou **Enviar para o galpão primeiro** → o programa pergunta se imprime a **comanda de entrega** e a **nota do cliente** (com QR do Pix quando for Pix).
 5. **Pedidos de hoje**: *Saiu para entrega → Entregue* (ou Cancelar), reimprimir e PDF.
 </details>
 
 <details>
 <summary><b>Produtos (cadastro)</b></summary>
 
-- **Novo produto** ou clique numa linha para editar/excluir. Campos: código, nome, marca, categoria, volume, código de barras, embalagem, 4 preços (a unidade comércio é calculada sozinha), observação e ativo.
+- **Novo produto** ou clique numa linha para editar/excluir. Campos: código, nome, marca, categoria, volume, códigos de barras (pode ter vários), embalagem, 4 preços (a unidade comércio é calculada sozinha), observação e ativo.
 - Tudo vai para a lista de **pendentes**. **Salvar no GitHub** pede código + senha (**Proprietário** ou **Administrativo**) e manda tudo num commit só. Os outros computadores recebem em até 1 minuto.
 - Sair da aba ou fechar o programa com pendentes → aviso.
 </details>
@@ -127,12 +244,12 @@ uma duzia amstel latao
 
 - **Abrir o caixa** pede o dinheiro da gaveta e imprime a nota com data, hora, nome, função e valor.
 - Só quem está no caixa vê e recebe os orçamentos dos vendedores.
-- O dono vê os pedidos do dia e os fechamentos na **Área do dono** e no painel web (**Vendas**). Para ver fora da loja, veja [`servidor/LEIA-ME.md`](servidor/LEIA-ME.md).
+- O dono vê o relatório de cada dia (00:00 às 23:59) e os fechamentos na **Área do dono** e no painel web (**Vendas**). Para ver fora da loja, veja [`servidor/LEIA-ME.md`](servidor/LEIA-ME.md).
 </details>
 
-## 👥 Cargos e permissões
+## 👥 Funções e permissões
 
-| Cargo | Vendas | Caixa | Galpão | Chatbot e Histórico | Salvar produtos | Funcionários, Pix, token, apagar histórico |
+| Função | Vendas | Caixa | Galpão | Chatbot e Histórico | Salvar produtos | Funcionários, Pix, token, apagar histórico |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Proprietário** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Administrativo** | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -141,6 +258,7 @@ uma duzia amstel latao
 | **Caixa** | — | ✅ | — | — | — | — |
 | **Galpão** | — | — | ✅ | — | — | — |
 
+- **Uma pessoa pode ter várias funções**, e vale a soma: quem é Caixa e Galpão abre os dois. Fora da chefia, usa uma parte de cada vez e troca pelo **Início**, sem digitar a senha de novo.
 - Pode haver vários proprietários (nunca zero). O **desconto máximo (%)** é definido por pessoa.
 - As regras ficam nas tabelas `PERMISSOES` e `TELAS_DO_CARGO` em [`programa/seguranca.js`](programa/seguranca.js).
 
@@ -210,7 +328,7 @@ O botão **Salvar e testar** confere se o token grava de verdade (sem mudar nada
 - O programa já se chamou "Orçamentos"; a pasta dos dados continua com esse nome para não perder nada.
 - Senhas dos funcionários ficam **só no computador** (`%APPDATA%\Orçamentos\seguranca.json`), guardadas como hash *scrypt* — nunca no GitHub, porque o repositório é público.
 - 5 tentativas erradas seguidas: espera de 30 segundos.
-- Orçamentos, clientes e pedidos ficam **só no computador** (`%APPDATA%\Orçamentos\orcamentos.json`).
+- Orçamentos, clientes, pedidos e relatórios ficam nos computadores da loja (`%APPDATA%\Orçamentos`). Com o chatbot em uso, a fila da loja toda e os relatórios diários ficam no computador dele, ou no servidor da loja. **Nada disso vem para o GitHub.**
 - Esqueceram todas as senhas de proprietário? Feche o programa e apague o `seguranca.json` (os funcionários somem e o programa pede o primeiro proprietário de novo).
 
 ---
@@ -247,9 +365,14 @@ AlencCeverj/
 │  ├─ preferencias.js          ← tema, loja, intervalo, impressora, Pix e token
 │  ├─ atualizacao.js           ← atualização automática pelos Releases
 │  ├─ catalogo.js              ← regras do catálogo (usadas pelo programa e pelo Actions)
+│  ├─ pontes.js                ← o que cada tela pode pedir, com as regras de quem entrou
+│  ├─ caixa.js / fechamento.js ← fila do caixa e do galpão; gaveta e fechamentos
+│  ├─ telefone.js + telefone/  ← as mesmas telas no telefone, liberadas por QR Code
+│  ├─ chatbot.js + chatbot/    ← robô do WhatsApp, painel web, estoque e relatórios diários
 │  ├─ tela/                    ← a interface (HTML, CSS e JavaScript)
 │  └─ testes/                  ← testes automáticos
-├─ ferramentas/conferir-catalogo.js
+├─ servidor/                   ← o chatbot e os relatórios num servidor na internet (Docker)
+├─ ferramentas/                ← conferir o catálogo e copiar o chatbot
 ├─ docs/imagens/               ← imagens deste README
 └─ .github/workflows/
    ├─ conferir-catalogo.yml    ← confere o catálogo a cada mudança e de 6 em 6 horas

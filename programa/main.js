@@ -9,6 +9,8 @@
 //   robo.js           → busca os pedidos aprovados no robô do WhatsApp (Televendas)
 //   caixa.js          → abas Caixa e Galpão: fila dos orçamentos dos vendedores e do chatbot
 //   fechamento.js     → fechamento do caixa e relatório do dia
+//   pontes.js         → o que cada aparelho pode pedir, com as regras de quem entrou nele
+//   telefone.js       → as mesmas telas no telefone, pelo endereço do chatbot
 //   chatbot.js        → aba Chatbot: liga o robô neste computador ou abre o de outro
 //   preferencias.js   → tema, loja, intervalo, impressora, Pix e token (Configurações)
 //   atualizacao.js    → procura versão nova do programa no GitHub ao abrir
@@ -24,8 +26,8 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, saf
 const QRCode = require("qrcode");
 const { Sincronizacao } = require("./sincronizacao.js");
 const { EscritaGithub } = require("./github.js");
-const { Seguranca, noLugar, CHEFIA } = require("./seguranca.js");
-const { Orcamentos, paginaDoOrcamento, versaoDe } = require("./orcamentos.js");
+const { Seguranca } = require("./seguranca.js");
+const { Orcamentos, paginaDoOrcamento } = require("./orcamentos.js");
 const { Preferencias } = require("./preferencias.js");
 const { Atualizacao } = require("./atualizacao.js");
 const cupom = require("./cupom.js");
@@ -34,7 +36,9 @@ const { enviarRaw } = require("./impressao.js");
 const { RoboWhatsapp } = require("./robo.js");
 const { Chatbot } = require("./chatbot.js");
 const { Caixa } = require("./caixa.js");
-const { LivroCaixa, relatorioDoDia } = require("./fechamento.js");
+const { LivroCaixa } = require("./fechamento.js");
+const { criarPontes } = require("./pontes.js");
+const { Telefone, LivrosDeTelefone } = require("./telefone.js");
 
 const configuracao = JSON.parse(fs.readFileSync(path.join(__dirname, "configuracao.json"), "utf8"));
 const REPOSITORIO = configuracao.repositorio;
@@ -55,7 +59,8 @@ let atualizacao;
 let robo;
 let chatbot;
 let caixa;
-let livro;
+let aparelho;               // o que esta janela pode pedir e quem está nela (pontes.js)
+let telefone;
 let painel = null;          // área da janela onde aparece o painel do chatbot
 let painelFalhou = "";
 let esperandoNoChatbot = 0;
@@ -102,10 +107,15 @@ function iniciar() {
     porta: Number(process.env.ALENC_PORTA_CHATBOT) || undefined,
     preferencias,
     aoMudar: () => atualizarPainel(),
+    anexo: (req, res, url) => telefone.atender(req, res, url),
   });
   orcamentos = new Orcamentos(path.join(pasta, "orcamentos.json"));
   caixa = new Caixa({ orcamentos, robo, dividida: () => chatbot.estado().modo !== null, computador: os.hostname() });
-  livro = new LivroCaixa(path.join(pasta, "caixa"), os.hostname());
+  const livro = new LivroCaixa(path.join(pasta, "caixa"), os.hostname());
+  const livrosDeTelefone = new LivrosDeTelefone(path.join(pasta, "caixa"));
+  const livros = { de: () => livro, todos: () => [livro, ...livrosDeTelefone.todos()] };
+  // os fechamentos vão para o computador do chatbot, onde o dono vê os de todos os caixas
+  const enviarFechamentos = async () => { if (caixa.dividida()) for (const l of livros.todos()) await l.enviar(robo); };
   setInterval(() => enviarFechamentos().catch(() => { /* tenta de novo */ }), 60000);
   setInterval(() => caixa.sincronizar().catch(() => { /* rede ou chatbot fora do ar: tenta de novo */ }), 20000);
   seguranca = new Seguranca(path.join(pasta, "seguranca.json"));
@@ -121,6 +131,14 @@ function iniciar() {
   });
   atualizacao = new Atualizacao({ app, aoMudar: (estado) => avisarTela("atualizacao:mudou", estado) });
 
+  const partes = { seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, enviarFechamentos };
+  aparelho = criarPontes({ ...partes, imprimir: { lista: imprimirLista, orcamento: imprimirCupons } });
+  telefone = new Telefone({
+    arquivo: path.join(pasta, "telefones.json"), livros: livrosDeTelefone,
+    partes,
+    novaSeguranca: () => new Seguranca(path.join(pasta, "seguranca.json")),
+    preferencias: preferenciasDaTela, salvarPreferencias, pdf: salvarPdf,
+  });
   registrarPontes();
   criarJanela();
   sincronizacao.iniciar(preferencias.obter().intervaloMinutos * 60 * 1000);
@@ -223,6 +241,24 @@ function criarPainel() {
   });
 }
 
+// Quem está no programa entra no painel com o próprio nome, sem outra senha: o relatório mostra quem atendeu.
+// true = o painel já foi aberto com esta pessoa. Chatbot de versão antiga em outro computador: continua com o login de lá.
+let noPainel = null;
+async function entrarNoPainel() {
+  const pessoa = aparelho.quem();
+  const endereco = chatbot.endereco();
+  if (!pessoa || !painel || !endereco || !aparelho.temAba("chatbot")) return false;
+  if (noPainel && noPainel.codigo === pessoa.codigo && Date.now() - noPainel.em < 10 * 3600000) return true;
+  try {
+    const { token, duracao } = await robo.entrarNoPainel(pessoa);
+    if (noPainel) robo.sairDoPainel(noPainel.token).catch(() => { /* vence sozinha */ });
+    noPainel = { codigo: pessoa.codigo, token, em: Date.now() };
+    await painel.webContents.session.cookies.set({ url: endereco, name: "sessao", value: token, httpOnly: true, sameSite: "strict", expirationDate: (Date.now() + duracao) / 1000 });
+    await painel.webContents.loadURL(endereco).catch(() => { /* did-fail-load já avisa */ });
+    return true;
+  } catch { return false; }
+}
+
 // abre no painel o chatbot que vale agora (deste computador ou de outro)
 function atualizarPainel() {
   if (!janela || janela.isDestroyed()) return;
@@ -232,7 +268,8 @@ function atualizarPainel() {
   if (endereco) {
     if (!painel) criarPainel();
     const codigo = chatbot.codigoInicial();
-    painel.webContents.loadURL(codigo ? `${endereco}/#codigo=${codigo}` : endereco).catch(() => { /* did-fail-load já avisa */ });
+    noPainel = null;
+    painel.webContents.loadURL(codigo ? `${endereco}/#codigo=${codigo}` : endereco).catch(() => { /* did-fail-load já avisa */ }).then(entrarNoPainel);
   } else if (painel) {
     painel.setVisible(false);
     painel.webContents.loadURL("about:blank").catch(() => {});
@@ -242,7 +279,7 @@ function atualizarPainel() {
 
 function posicionarPainel(area) {
   if (!painel) return;
-  const visivel = Boolean(area) && temAba("chatbot") && estadoDoChatbot().situacao === "ligado";
+  const visivel = Boolean(area) && aparelho.temAba("chatbot") && estadoDoChatbot().situacao === "ligado";
   if (visivel) {
     const zoom = janela.webContents.getZoomFactor();
     painel.setBounds(Object.fromEntries(["x", "y", "width", "height"].map((k) => [k, Math.max(0, Math.round(Number(area[k]) * zoom) || 0)])));
@@ -278,226 +315,51 @@ function avisarQueContinua() {
   bandeja.displayBalloon({ title: NOME, content: "O chatbot continua atendendo. Para abrir ou desligar, use o ícone perto do relógio.", iconType: "info" });
 }
 
-// Quem entrou pela tela inicial (código + cargo). Fica até clicar em Sair, outra pessoa entrar ou fechar o programa.
-let pessoa = null;
-const conferidos = new Set();        // códigos que já entraram com a senha: só eles assinam orçamento. Esvazia ao sair.
-const entrou = (quem) => { conferidos.add(quem.codigo); return quem; };
-const temAba = (nome) => Boolean(pessoa) && pessoa.telas.includes(nome);
-function precisaDaAba(nome) {
-  if (!temAba(nome)) throw new Error("Volte ao início e entre com o seu código.");
-}
-const soQuem = () => ({ nome: pessoa.nome, codigo: pessoa.codigo });
-const daChefia = () => Boolean(pessoa) && CHEFIA.includes(pessoa.cargo);
-// em Vendas, quem também pode ficar no caixa recebe na hora o que ele mesmo vendeu
-const recebeNaHora = () => Boolean(pessoa) && (temAba("caixa") || (temAba("consulta") && pessoa.todas.includes("caixa")));
-function precisaReceber() { if (!recebeNaHora()) precisaDaAba("caixa"); }
-const eMeu = (o) => daChefia() || Boolean(pessoa && o.atendente && o.atendente.codigo === pessoa.codigo);
-function exigirMeu(o) { if (!eMeu(o)) throw new Error("Este orçamento é de outro vendedor."); return o; }
-const VENDA_DIRETA = { nome: "Caixa", codigo: "CAIXA", cargo: "Caixa" };      // passou no caixa, sem vendedor
-
-// os fechamentos vão para o computador do chatbot, onde o dono vê os de todos os caixas
-const enviarFechamentos = async () => { if (caixa.dividida()) await livro.enviar(robo); };
-
 // ---------- o que a tela pode pedir (ver preload.js) ----------
 
 function ponte(canal, funcao) {
   ipcMain.handle(canal, (_evento, ...argumentos) => funcao(...argumentos));
 }
 
+function preferenciasDaTela() {
+  return { ...preferencias.obter(), versaoPrograma: app.getVersion(), repositorio: REPOSITORIO, pastaPdfs: pastaDosPdfs() };
+}
+
+function salvarPreferencias(mudancas) {
+  const salvas = preferencias.salvar(mudancas);
+  if ("tema" in mudancas) nativeTheme.themeSource = TEMA_ELECTRON[salvas.tema];
+  if ("intervaloMinutos" in mudancas) sincronizacao.mudarIntervalo(salvas.intervaloMinutos * 60 * 1000);
+  return salvas;
+}
+
+const listarImpressoras = async () => (janela ? (await janela.webContents.getPrintersAsync()).map((p) => p.name) : []);
+
 function registrarPontes() {
-  // catálogo (leitura, sem API)
-  ponte("catalogo:obter", () => ({ estado: sincronizacao.resumo(), dados: sincronizacao.dados }));
-  ponte("catalogo:conferir", () => sincronizacao.conferir());
-
-  // alterações de produtos (gravação no GitHub): pede código + senha a CADA envio
-  ponte("produtos:salvarAlteracoes", async (alteracoes, credenciais) => {
-    const usuario = seguranca.verificar(credenciais || {}, "cadastrar");
-    const resultado = await escrita.salvarAlteracoes(alteracoes, { autor: `${usuario.nome}, cód. ${usuario.codigo}` });
-    sincronizacao.aceitar(resultado.texto, resultado.versao, resultado.commit);
-    return { resumo: resultado.resumo, commit: resultado.commit, url: resultado.url };
-  });
-
-  // funcionários (área do proprietário)
-  ponte("admin:estado", () => ({ temProprietario: seguranca.temProprietario(), sessao: seguranca.estadoSessao() }));
-  ponte("admin:criarProprietario", (dados) => seguranca.criarProprietario(dados));
-  ponte("admin:entrar", (credenciais) => seguranca.entrar(credenciais));
-  ponte("admin:sair", () => seguranca.sair());
-  ponte("admin:listar", () => seguranca.listar());
-  ponte("admin:dadosParaCadastro", () => seguranca.dadosParaCadastro());
-  ponte("admin:salvarUsuario", (dados) => seguranca.salvarUsuario(dados));
-  ponte("admin:removerUsuario", (id) => seguranca.removerUsuario(id));
-  ponte("descontos:autorizar", (dados) => seguranca.autorizarDesconto(dados));
-
-  // tela inicial: quem abre cada parte
-  ponte("acesso:entrar", (tela, credenciais) => { pessoa = entrou(noLugar(seguranca.entrarNaTela(credenciais || {}, String(tela)), String(tela))); return pessoa; });
-  // já entrou e escolheu outra parte no início: não pede a senha de novo
-  ponte("acesso:mudar", (tela) => {
-    if (!pessoa || !pessoa.todas.includes(tela)) throw new Error("Volte ao início e entre com o seu código.");
-    pessoa = noLugar(pessoa, tela);
-    return pessoa;
-  });
-  // o relatório do dia tem os números da loja toda: só proprietário, com código + senha
-  ponte("acesso:dono", (credenciais) => {
-    const dono = seguranca.verificar(credenciais || {}, "proprietario");
-    const quem = seguranca.atendente(dono.codigo);
-    pessoa = entrou({ ...quem, telas: [...quem.telas, "relatorio"], todas: quem.telas });
-    return pessoa;
-  });
-  const doDia = async (dia) => {
-    precisaDaAba("relatorio");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia))) throw new Error("Escolha o dia.");
-    const [ano, mes, d] = dia.split("-").map(Number);
-    return relatorioDoDia(dia, await caixa.periodo(+new Date(ano, mes - 1, d), +new Date(ano, mes - 1, d + 1)));
+  const { canais } = aparelho;
+  // saiu da tela: o painel do chatbot some junto
+  const especiais = {
+    "acesso:inicio": () => { posicionarPainel(null); return canais["acesso:inicio"](); },
+    "acesso:sair": () => { posicionarPainel(null); return canais["acesso:sair"](); },
   };
-  ponte("relatorio:dia", doDia);
-  ponte("relatorio:imprimir", async (dia) => imprimirLista([cupom.cupomDoDia(await doDia(dia), preferencias.obter())]));
-  // no início o código continua valendo, menos o da Área do dono, que pede a senha toda vez
-  ponte("acesso:inicio", () => {
-    posicionarPainel(null);
-    if (pessoa) pessoa = { ...pessoa, telas: pessoa.telas.filter((t) => t !== "relatorio") };
-    return pessoa;
-  });
-  ponte("acesso:sair", () => {
-    conferidos.clear(); pessoa = null; posicionarPainel(null); });
-  // quem faz o orçamento: só o código
-  ponte("atendente:entrar", (credenciais) => entrou(seguranca.entrarNaTela(credenciais || {}, "consulta")));
+  for (const canal of ["acesso:entrar", "acesso:mudar", "acesso:dono", "caixa:trocar"]) especiais[canal] = async (...a) => { const pessoa = await canais[canal](...a); await entrarNoPainel(); return pessoa; };
+  // no computador a nota em PDF fica em Documentos, junto das outras, e já abre
+  for (const canal of ["nota:pdf", "relatorio:pdf"]) especiais[canal] = async (...a) => {
+    const { nome, base64 } = await canais[canal](...a);
+    const arquivo = path.join(pastaDosPdfs(), "Notas", nome);
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    fs.writeFileSync(arquivo, Buffer.from(base64, "base64"));
+    const erro = await shell.openPath(arquivo);
+    if (erro) throw new Error(`A nota está em ${arquivo}, mas não consegui abrir: ${erro}`);
+    return nome;
+  };
+  for (const [canal, funcao] of Object.entries(canais)) ponte(canal, especiais[canal] || funcao);
 
-  // abas Caixa e Galpão
-  ponte("caixa:listar", async () => {
-    if (!temAba("galpao")) precisaDaAba("caixa");
-    const aberto = temAba("caixa") ? livro.situacao() : null;
-    // vendedor só vê os orçamentos dos outros quando é ele que está no caixa
-    const assumir = !temAba("galpao") && !daChefia() && pessoa.cargo !== "Caixa" && !(aberto.operador && aberto.operador.codigo === pessoa.codigo);
-    const lista = await caixa.listar();
-    return { ...lista, linhas: assumir ? [] : lista.linhas, aberto, assumir };
-  });
-  ponte("caixa:receber", async (uid, dados) => {
-    precisaReceber();
-    livro.exigirOperador(pessoa);
-    if (!temAba("caixa")) {
-      const { orcamento } = await caixa.buscar(String(uid));
-      if (!orcamento.direta || !orcamento.atendente || orcamento.atendente.codigo !== pessoa.codigo) throw new Error("Este orçamento é recebido no Caixa.");
-    }
-    const pronto = await caixa.receber(String(uid), dados || {}, soQuem());
-    livro.anotar(pronto);
-    return pronto;
-  });
-  // Abertura, movimentos e fechamento. Quem está no caixa não recebe totais nem diferença: isso é só do dono.
-  const quemEsta = () => { precisaReceber(); return `${pessoa.nome} (cód. ${pessoa.codigo})`; };
-  const operando = () => { precisaDaAba("caixa"); const quem = quemEsta(); livro.exigirOperador(pessoa); return quem; };
-  const notaDaAbertura = () => imprimirLista([cupom.cupomDaAbertura({ abertura: livro.exigirAberto().abertura, computador: os.hostname() }, preferencias.obter())], null, { direto: true });
-  // abre e já imprime a nota; se a impressora falhar, o caixa fica aberto e a tela avisa
-  ponte("caixa:abrir", async (centavos) => {
-    livro.abrir({ centavos, quem: quemEsta(), operador: soQuem(), cargo: pessoa.cargo });
-    try { await notaDaAbertura(); return { falha: "" }; } catch (erro) { return { falha: erro.message }; }
-  });
-  ponte("caixa:abertura", () => { precisaReceber(); return notaDaAbertura(); });
-  ponte("caixa:situacao", () => { precisaReceber(); return livro.situacao(); });
-  // sem credenciais: a própria pessoa que entrou assume o caixa
-  ponte("caixa:trocar", ({ credenciais, motivo }) => {
-    precisaReceber();
-    const nova = credenciais ? entrou(noLugar(seguranca.entrarNaTela(credenciais, "caixa"), "caixa")) : pessoa;
-    livro.trocar({ para: nova, motivo });
-    pessoa = nova;
-    return pessoa;
-  });
-  ponte("caixa:movimentar", (dados) => livro.movimentar({ ...dados, quem: operando() }));
-  ponte("caixa:fechar", (contadoCentavos) => {
-    livro.fechar({ contadoCentavos, quem: operando() });
-    enviarFechamentos().catch(() => {});       // se falhar, o relógio tenta de novo
-  });
-
-  // fechamentos de todos os caixas da loja: só o dono
-  const lerFechamento = async (uid) => livro.listar().find((f) => f.uid === uid) || robo.fechamento(String(uid));
-  ponte("fechamentos:listar", async () => {
-    precisaDaAba("relatorio");
-    const todos = new Map(livro.listar().map((f) => [f.uid, { uid: f.uid, numero: f.numero, em: f.em, quem: f.quem, computador: f.computador, vendas: f.resumo.vendas, total_centavos: f.resumo.total_centavos, diferenca_centavos: f.diferenca_centavos }]));
-    let falha = "";
-    if (caixa.dividida()) {
-      try { await enviarFechamentos(); for (const f of await robo.fechamentos()) todos.set(f.uid, f); } catch (erro) { falha = erro.message; }
-    }
-    return { falha, daLoja: caixa.dividida(), fechamentos: [...todos.values()].sort((a, b) => b.em.localeCompare(a.em)) };
-  });
-  ponte("fechamentos:ler", (uid) => { precisaDaAba("relatorio"); return lerFechamento(uid); });
-  ponte("fechamentos:imprimir", async (uid) => { precisaDaAba("relatorio"); return imprimirLista([cupom.cupomDoFechamento(await lerFechamento(uid), preferencias.obter())]); });
-  ponte("caixa:tirar", (uid, credenciais) => {
-    precisaDaAba("caixa");
-    return caixa.tirar(String(uid), seguranca.verificar(credenciais || {}, "tirar"));
-  });
-  ponte("galpao:separar", (uid, estado, versao) => { precisaDaAba("galpao"); return caixa.separar(String(uid), estado, soQuem(), { versao }); });
-  ponte("galpao:imprimir", async (uid) => {
-    precisaDaAba("galpao");
-    const { orcamento, separacao, correcao, situacao } = await caixa.buscar(String(uid));
-    if (situacao === "cancelado") throw new Error("Este pedido foi cancelado.");
-    await imprimirLista([cupom.cupomDaSeparacao(orcamento, { ...preferencias.obter(), correcao })]);
-    // versao: se foi corrigido enquanto imprimia, este papel já nasceu velho e a tela avisa
-    if (!separacao || correcao) await caixa.separar(String(uid), "separando", soQuem(), { versao: versaoDe(orcamento), imprimiu: true });     // os outros veem que alguém já pegou
-  });
-  ponte("caixa:imprimir", async (uid) => {
-    precisaReceber();
-    const { orcamento, situacao, recebimento } = await caixa.buscar(String(uid));
-    if (!temAba("caixa")) exigirMeu(orcamento);
-    return imprimirCupons({ ...orcamento, tipo: "balcao", caixa: { situacao, recebimento } });     // no caixa sai só a nota, sem a comanda
-  });
-
-  // orçamentos e televendas
-  // cada vendedor vê só os seus; a chefia vê os de todos
-  ponte("orcamentos:listar", () => orcamentos.listar().filter(eMeu).reverse());
-  ponte("orcamentos:meus", () => { precisaDaAba("consulta"); return caixa.meus(pessoa, daChefia()); });
-  const autorizacaoDo = ({ desconto }, atendente, descontoProprio) => (desconto && desconto.autorizacao ? seguranca.conferirAutorizacao(desconto.autorizacao)
-    : desconto && descontoProprio ? { ...atendente, descontoMaximo: descontoProprio } : null);     // o desconto que a própria pessoa pode dar
-  ponte("orcamentos:corrigir", async (uid, pedido) => {
-    precisaDaAba("consulta");
-    if (!sincronizacao.dados) throw new Error("O catálogo ainda não foi carregado.");
-    const { descontoProprio, telas, ...atendente } = seguranca.atendente(pessoa.codigo, "consulta");
-    const pronto = await caixa.corrigir(String(uid), pedido, sincronizacao.dados, autorizacaoDo(pedido, atendente, descontoProprio), pessoa, daChefia());
-    if (pedido.desconto && pedido.desconto.autorizacao) seguranca.consumirAutorizacao(pedido.desconto.autorizacao);
-    caixa.sincronizar().catch(() => {});
-    return pronto;
-  });
-  ponte("orcamentos:criar", (pedido) => {
-    if (!sincronizacao.dados) throw new Error("O catálogo ainda não foi carregado.");
-    const direta = pedido.vendaDireta === true && temAba("caixa");      // no caixa, sem vendedor
-    if (!direta) precisaDaAba("consulta");
-    if (pedido.direta) { precisaReceber(); livro.exigirOperador(pessoa); }
-    const { descontoProprio, telas, ...atendente } = direta ? { ...VENDA_DIRETA, descontoProprio: 0 } : seguranca.atendente(pedido.atendente, "consulta");
-    if (!direta && !conferidos.has(atendente.codigo)) throw new Error(`${atendente.nome} precisa entrar com a senha. Clique em "trocar".`);
-    const idAutorizacao = pedido.desconto && pedido.desconto.autorizacao;
-    const autorizacao = autorizacaoDo(pedido, atendente, descontoProprio);
-    const orcamento = orcamentos.criar({ ...pedido, direta: direta || Boolean(pedido.direta) }, sincronizacao.dados, autorizacao, atendente);
-    if (idAutorizacao) seguranca.consumirAutorizacao(idAutorizacao);
-    caixa.sincronizar().catch(() => {});         // manda para o caixa; se falhar, o relógio tenta de novo
-    return orcamento;
-  });
-  ponte("orcamentos:situacao", (id, situacao, credenciais) => {
-    exigirMeu(buscarOrcamento(id));
-    if (situacao === "cancelado") seguranca.verificar(credenciais || {}, "tirar");      // também tira da fila do caixa
-    const mudou = orcamentos.mudarSituacao(Number(id), situacao);
-    if (situacao === "cancelado") caixa.desistir([Number(id)], "Pedido cancelado").catch(() => {});
-    return mudou;
-  });
-  // apagar histórico: SÓ proprietário, conferindo código + senha a cada vez
-  ponte("orcamentos:apagar", async (ids, credenciais) => {
-    seguranca.verificar(credenciais || {}, "proprietario");
-    // sai da fila do caixa antes; se a rede falhar, quem está no caixa ainda pode tirar
-    await caixa.desistir(ids === "todos" ? orcamentos.listar().map((o) => o.id) : (ids || []).map(Number), "Apagado do histórico").catch(() => {});
-    return orcamentos.apagar(ids);
-  });
   ponte("orcamentos:pdf", async (id) => {
-    const arquivo = await salvarPdf(exigirMeu(buscarOrcamento(id)));
+    const arquivo = await salvarPdf(aparelho.meuOrcamento(id));
     const erro = await shell.openPath(arquivo);
     if (erro) throw new Error(`PDF salvo em ${arquivo}, mas não consegui abrir: ${erro}`);
     return arquivo;
   });
-  // a notinha dos itens sai direto, sem abrir janela nenhuma
-  // ref: o nº deste computador ou o uid (o orçamento pode ter sido feito em outro)
-  const qualquer = async (ref) => exigirMeu(typeof ref === "string" ? (await caixa.buscar(ref)).orcamento : buscarOrcamento(ref));
-  ponte("orcamentos:notinha", async (ref) => imprimirLista([cupom.notinhaDosItens(await qualquer(ref), preferencias.obter())], null, { direto: true }));
-  ponte("orcamentos:imprimir", async (ref) => imprimirCupons(await qualquer(ref)));
-
-  // pedidos do robô do WhatsApp
-  ponte("robo:pedidos", () => robo.pedidos());
-  ponte("robo:recebido", (id) => robo.recebido(id));
   ponte("robo:salvar", async (dados) => {
     seguranca.exigir("proprietario");
     if (preferencias.chatbotAqui()) throw new Error("O chatbot está neste computador. Desligue aqui antes de usar o de outro.");
@@ -519,35 +381,22 @@ function registrarPontes() {
     atualizarPainel();
   });
 
+  // telefones liberados: quem tem o QR Code entra na tela de senha, por isso só o dono vê
+  const telefones = async () => {
+    seguranca.exigir("proprietario");
+    if (!chatbot.robo) return { ligado: false, enderecos: [], aparelhos: [] };
+    const enderecos = await Promise.all((await chatbot.robo.enderecos()).map(async ({ url, fora }) => { const completo = `${url}/loja/#convite=${telefone.convite()}`; return { url: `${url}/loja/`, fora, qr: await QRCode.toDataURL(completo, { margin: 2, width: 360 }) }; }));
+    return { ligado: true, enderecos, aparelhos: telefone.listar() };
+  };
+  ponte("telefones:estado", telefones);
+  ponte("telefones:remover", (id) => { seguranca.exigir("proprietario"); telefone.remover(String(id)); return telefones(); });
+  ponte("telefones:trocar", () => { seguranca.exigir("proprietario"); telefone.trocarConvite(); return telefones(); });
+
   // configurações
-  ponte("preferencias:obter", () => ({
-    ...preferencias.obter(),
-    versaoPrograma: app.getVersion(),
-    repositorio: REPOSITORIO,
-    pastaPdfs: pastaDosPdfs(),
-  }));
-  ponte("preferencias:salvar", (mudancas) => {
-    const salvas = preferencias.salvar(mudancas);
-    if ("tema" in mudancas) nativeTheme.themeSource = TEMA_ELECTRON[salvas.tema];
-    if ("intervaloMinutos" in mudancas) sincronizacao.mudarIntervalo(salvas.intervaloMinutos * 60 * 1000);
-    return salvas;
-  });
-  ponte("pix:salvar", (dados) => {
-    seguranca.exigir("proprietario");
-    return preferencias.salvarPix(dados);
-  });
-  ponte("impressao:impressoras", async () => (janela ? (await janela.webContents.getPrintersAsync()).map((p) => p.name) : []));
+  ponte("preferencias:obter", preferenciasDaTela);
+  ponte("preferencias:salvar", salvarPreferencias);
+  ponte("impressao:impressoras", listarImpressoras);
   ponte("impressao:teste", () => imprimirTeste());
-  ponte("github:definirToken", async (token) => {
-    seguranca.exigir("proprietario");
-    preferencias.definirToken(token);
-    return escrita.testar();
-  });
-  ponte("github:removerToken", () => {
-    seguranca.exigir("proprietario");
-    preferencias.removerToken();
-  });
-  ponte("github:testar", () => escrita.testar());
   ponte("sistema:abrirPastaPdfs", () => {
     fs.mkdirSync(pastaDosPdfs(), { recursive: true });
     return shell.openPath(pastaDosPdfs());
@@ -557,12 +406,6 @@ function registrarPontes() {
   ponte("atualizacao:estado", () => atualizacao.estado);
   ponte("atualizacao:procurar", () => atualizacao.procurar());
   ponte("atualizacao:instalar", () => atualizacao.instalar());
-}
-
-function buscarOrcamento(id) {
-  const orcamento = orcamentos.buscar(Number(id));
-  if (!orcamento) throw new Error(`Orçamento nº ${id} não encontrado.`);
-  return orcamento;
 }
 
 // ---------- PDF (A4): Documentos\Orçamentos\<dia>\Orcamento-0001.pdf ----------
@@ -610,9 +453,9 @@ async function salvarPdf(orcamento) {
 // Balcão: nota do cliente. Televendas: comanda de entrega + nota do cliente (dois cortes).
 // Sem impressora térmica configurada: abre a impressão do Windows com os cupons em 80 mm.
 
-async function imprimirCupons(orcamento) {
+async function imprimirCupons(orcamento, opcoes) {
   const pix = await qrDoPix(orcamento);
-  return imprimirLista(cupom.cuponsDo(orcamento, { nomeLoja: preferencias.obter().nomeLoja, pix: pix ? pix.texto : null }), pix);
+  return imprimirLista(cupom.cuponsDo(orcamento, { nomeLoja: preferencias.obter().nomeLoja, pix: pix ? pix.texto : null }), pix, opcoes);
 }
 
 // direto: sem impressora térmica escolhida, usa a impressora padrão do Windows sem perguntar

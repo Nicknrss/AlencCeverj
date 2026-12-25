@@ -180,6 +180,7 @@ body[data-tela="televendas"] #tela-televendas,
 body[data-tela="caixa"] #tela-caixa,
 body[data-tela="meus"] #tela-meus,
 body[data-tela="galpao"] #tela-galpao,
+body[data-tela="estoque"] #tela-estoque,
 body[data-tela="relatorio"] #tela-relatorio,
 body[data-tela="historico"] #tela-historico,
 body[data-tela="configuracoes"] #tela-configuracoes { display: block; }
@@ -744,3 +745,66 @@ body[data-tela="inicio"] #tela-inicio { display: grid; align-content: center; ga
 .televendas .tabela-lista th:nth-child(3) { width: 84px; } .televendas .tabela-lista th:nth-child(4) { width: 110px; } .televendas .tabela-lista th:nth-child(5) { width: 48px; }
 .coluna-marcar { width: 36px; }
 .coluna-marcar input { width: 16px; height: 16px; accent-color: var(--destaque); cursor: pointer; }
+
+/* =====================================================================
+   QUEM ESTÁ USANDO, LISTA DO GALPÃO E TELEFONES
+   ===================================================================== */
+.quem-usa { display: flex; align-items: center; gap: 8px; width: fit-content; margin: 0 0 16px auto; padding: 6px 14px 6px 10px; border-radius: 999px; background: var(--superficie-3); color: var(--texto-2); font-size: 13.5px; }
+.quem-usa strong { color: var(--texto); }
+body[data-tela="chatbot"] .quem-usa { margin: 10px 16px 0 auto; }
+body[data-tela="chatbot"] .tipo-venda { margin-left: 16px; }
+.ver-orcamento { display: none; }
+.galpao-meu { border-color: var(--destaque); }
+.galpao-marcar label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.galpao-marcar input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--destaque); }
+.galpao-texto { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.galpao-marcar input:checked + .galpao-texto { color: var(--texto-fraco); text-decoration: line-through; }
+.telefones-qr { display: flex; flex-wrap: wrap; gap: 24px; }
+.telefones-qr figure { margin: 0; display: grid; gap: 8px; }
+.telefones-qr figcaption { display: grid; }
+.telefones-qr img { border-radius: var(--raio-p); background: #fff; }
+.lista-telefones { display: grid; gap: 12px; }
+
+/* =====================================================================
+   RESPONSÁVEIS, NOTAS, CÓDIGOS DE BARRAS E ESTOQUE
+   ===================================================================== */
+.responsaveis { margin: 4px 0 0; display: grid; gap: 1px; font-size: 13px; }
+.responsaveis dt, .responsaveis dd { display: inline; }
+.responsaveis dt { color: var(--texto-fraco); }
+.responsaveis dt::after { content: ": "; }
+.responsaveis dd { margin: 0; }
+.conta-equipe > :last-child { text-align: right; color: var(--texto-2); }
+.conta-nota { display: grid; justify-items: end; gap: 2px; }
+.robo-prontos:not(:empty) { margin-bottom: 20px; }
+.linha-codigo { display: flex; gap: 8px; }
+.linha-codigo .campo { flex: 1; min-width: 0; }
+.codigos-lidos { display: flex; flex-wrap: wrap; gap: 6px; }
+.codigos-lidos:not(:empty) { margin-top: 8px; }
+.codigos-lidos .etiqueta { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.codigos-lidos button { border: 0; background: none; color: inherit; font-size: 17px; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.nada-achado { display: grid; justify-items: start; gap: 10px; }
+.sugestao-vazia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.periodo-dia { margin: -6px 0 14px; }
+
+/* funções do funcionário: marca quantas precisar */
+.funcoes { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 8px; }
+.funcoes legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--texto-2); }
+.funcoes .dica { font-size: 12px; color: var(--texto-fraco); }
+.funcoes-lista { display: flex; flex-wrap: wrap; gap: 8px; }
+.funcao { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border: 1px solid var(--borda-forte); border-radius: 999px; cursor: pointer; }
+.funcao input { width: 18px; height: 18px; margin: 0; accent-color: var(--destaque); }
+.funcao:has(:checked) { border-color: var(--destaque); background: var(--destaque-suave); font-weight: 600; }
+.funcao:has(:focus-visible) { outline: 2px solid var(--destaque); outline-offset: 2px; }
+.etiquetas { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.parecidos { display: grid; }
+.parecido { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
+.parecido:last-child { border-bottom: 0; }
+.parecido > div:first-child { min-width: 0; }
+.parecido-acoes { display: flex; flex: none; gap: 14px; }
+.estoque-filtros { margin-bottom: 16px; max-width: 640px; }
+.estoque-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 20px; padding: 12px 18px; border-bottom: 1px solid var(--borda); }
+.estoque-linha:last-child { border-bottom: 0; }
+.estoque-quanto { text-align: right; font-variant-numeric: tabular-nums; }
+.estoque-acoes { display: flex; align-items: center; gap: 12px; }
+.ler-codigo { display: none; }
