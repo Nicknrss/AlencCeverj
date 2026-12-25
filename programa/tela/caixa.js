@@ -95,6 +95,11 @@ function mostrarQuemUsa() {
 }
 
 async function abrirPeloInicio(nome) {
+  // programa novo: sem proprietário ninguém tem código, então nenhuma senha serviria
+  if (nome !== "configuracoes" && !(await window.loja.estadoAdmin()).temProprietario) {
+    aviso("Primeiro uso: cadastre o proprietário aqui, ou ligue este computador à loja.");
+    nome = "configuracoes";
+  }
   if (nome === "relatorio") {
     const dono = await pedirCredenciais({ titulo: "Área do dono", descricao: "Só o dono: código e senha.", botao: "Abrir", confirmar: window.loja.entrarComoDono });
     if (!dono) return;

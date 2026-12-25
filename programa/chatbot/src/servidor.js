@@ -216,9 +216,9 @@ function criarServidor(robo) {
       return responder(res, 200, acesso.entrarPeloPrograma(corpo));
     }
     if (caminho === "/programa/funcionarios") {
-      if (req.method === "GET") return responder(res, 200, robo.funcionarios.ler());
+      if (req.method === "GET") return responder(res, 200, await robo.funcionarios.ler());
       if (req.method !== "POST") throw new Recusado(404, "Não existe.");
-      const nova = robo.funcionarios.salvar(await corpoDoPrograma(req));
+      const nova = await robo.funcionarios.salvar(await corpoDoPrograma(req));
       if (!nova) throw new Recusado(409, "O cadastro mudou em outro computador.");
       return responder(res, 200, nova);
     }

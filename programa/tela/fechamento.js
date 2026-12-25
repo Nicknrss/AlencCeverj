@@ -232,14 +232,14 @@ async function carregarPedidosDaLoja() {
   const r = await window.loja.pedidosDoDia(dia);
   if (dia !== campoDia.value || parteDono !== "pedidos") return;            // mudou o dia enquanto buscava
   notaDoDono(r.falha, r.daLoja, "pedidos");
-  document.getElementById("relatorio-periodo").textContent = r.fechado_em ? `Das 00:00 às 23:59. Fechado em ${formatarData(r.fechado_em)}.` : dia === diaDeHoje() ? "Desde as 00:00. Fecha sozinho às 23:59." : "Das 00:00 às 23:59.";
+  document.getElementById("relatorio-periodo").textContent = r.deLonge && !r.enviado_em ? "A loja ainda não enviou o relatório deste dia." : r.deLonge && !r.fechado_em ? `Última mudança enviada pela loja: ${formatarData(r.enviado_em)}.` : r.fechado_em ? `Das 00:00 às 23:59. Fechado em ${formatarData(r.fechado_em)}.` : dia === diaDeHoje() ? "Desde as 00:00. Fecha sozinho às 23:59." : "Das 00:00 às 23:59.";
   for (const id of ["botao-imprimir-dia", "botao-nota-dia"]) document.getElementById(id).disabled = !r.pedidos.length;
   const situacao = (p) => (p.situacao === "recebido" ? el("span", { class: "etiqueta ok" }, `Pago: ${NOME_FORMA[p.pagamento]}${p.outro_dia ? ` em ${p.outro_dia}` : ""}`) : p.situacao === "cancelado" ? el("span", { class: "etiqueta perigo" }, "Cancelado") : el("span", { class: "etiqueta alerta" }, "Esperando"));
   substituir(document.getElementById("relatorio-pedidos"), r.pedidos.length ? r.pedidos.map((p) => el("tr", {},
     el("td", {}, el("strong", {}, `${p.origem} ${p.codigo || `nº ${p.id}`}`), el("div", { class: "fraco pequeno" }, [p.feito_hora, p.computador].filter(Boolean).join(" · "))),
     el("td", {}, p.cliente || "Sem nome", p.responsaveis.length ? el("dl", { class: "responsaveis" }, p.responsaveis.map((x) => el("div", {}, el("dt", {}, x.papel), el("dd", {}, x.quem, x.hora ? el("span", { class: "fraco" }, ` ${x.hora}`) : null)))) : el("div", { class: "fraco pequeno" }, p.vendedor)),
     el("td", {}, p.itens.map((i) => el("div", {}, `${i.quantidade}× ${i.nome} (${i.descricao})`))),
-    el("td", { class: "num" }, el("strong", {}, formatarReais(p.total_centavos)), el("div", {}, situacao(p)), botaoNota(p.uid)))) : linhaVazia(4, "Nenhum pedido neste dia."));
+    el("td", { class: "num" }, el("strong", {}, formatarReais(p.total_centavos)), el("div", {}, situacao(p)), r.deLonge ? null : botaoNota(p.uid)))) : linhaVazia(4, "Nenhum pedido neste dia."));
   substituir(document.getElementById("relatorio-resumo"),
     parteDoRelatorio("Pedidos do dia", linhaConta("Todos", String(r.pedidos.length)),
       linhaConta(`Esperando pagamento (${r.esperando.pedidos})`, formatarReais(r.esperando.total_centavos)), linhaConta(`Cancelados (${r.cancelado.pedidos})`, formatarReais(r.cancelado.total_centavos))),

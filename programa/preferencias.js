@@ -42,6 +42,7 @@ class Preferencias {
       nomeLoja: typeof salvas.nomeLoja === "string" ? salvas.nomeLoja : this.padroes.nomeLoja,
       intervaloMinutos: Number.isInteger(salvas.intervaloMinutos) ? salvas.intervaloMinutos : this.padroes.intervaloMinutos,
       tokenConfigurado: Boolean(salvas.token),
+      nuvemConfigurada: Boolean(salvas.tokenDados),
       // impressão: impressora térmica do cupom ("" = sem térmica: imprime o PDF na impressora comum)
       impressoraCupom: typeof salvas.impressoraCupom === "string" ? salvas.impressoraCupom : "",
       imprimirAoGerar: salvas.imprimirAoGerar !== false,
@@ -127,25 +128,26 @@ class Preferencias {
 
   // ---------- token do GitHub ----------
 
-  definirToken(token) {
+  // campo: "token" (catálogo) ou "tokenDados" (funcionários e relatórios, nuvem.js)
+  definirToken(token, campo = "token") {
     const limpo = String(token || "").trim();
     if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(limpo)) {
       throw new Error('Isso não parece um token do GitHub (começa com "github_pat_" ou "ghp_").');
     }
     if (!this.cripto.disponivel()) throw new Error("O Windows não liberou a criptografia para guardar o token.");
     const dados = this.ler();
-    dados.token = this.cripto.cifrar(limpo).toString("base64");
+    dados[campo] = this.cripto.cifrar(limpo).toString("base64");
     this.gravar(dados);
   }
 
-  removerToken() {
+  removerToken(campo = "token") {
     const dados = this.ler();
-    delete dados.token;
+    delete dados[campo];
     this.gravar(dados);
   }
 
-  token() {
-    const { token } = this.ler();
+  token(campo = "token") {
+    const { [campo]: token } = this.ler();
     if (!token) return null;
     try {
       return this.cripto.decifrar(Buffer.from(token, "base64"));

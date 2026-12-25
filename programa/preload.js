@@ -78,6 +78,9 @@ contextBridge.exposeInMainWorld("loja", {
   pedidosDoRobo: pedir("robo:pedidos"),
   roboRecebido: pedir("robo:recebido"),
   salvarRobo: pedir("robo:salvar"),
+  ligarNuvem: pedir("nuvem:ligar"),
+  desligarNuvem: pedir("nuvem:desligar"),
+  assumirRelatorios: pedir("nuvem:assumir"),
 
   // aba Chatbot
   estadoChatbot: pedir("chatbot:estado"),

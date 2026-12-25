@@ -38,4 +38,4 @@ class Funcionarios {
   }
 }
 
-module.exports = { Funcionarios };
+module.exports = { Funcionarios, conferir };

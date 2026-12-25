@@ -212,7 +212,7 @@ function cartaoLoja(preferencias) {
 // ---------- funcionários (código + senha + cargo) e token do GitHub ----------
 
 async function cartaoFuncionarios(admin, preferencias) {
-  if (!admin.temProprietario) return cartaoPrimeiroProprietario();
+  if (!admin.temProprietario) return cartaoPrimeiroProprietario(preferencias);
 
   const sessao = admin.sessao;
   if (!sessao || !sessao.proprietario) {
@@ -270,7 +270,7 @@ async function cartaoFuncionarios(admin, preferencias) {
           ))))),
     ),
     cartaoPix(preferencias),
-    window.loja.telefone ? null : [await cartaoTelefones(), cartaoRobo(preferencias), cartaoGithub(preferencias)],
+    window.loja.telefone ? null : [cartaoNuvem(preferencias), await cartaoTelefones(), cartaoRobo(preferencias), cartaoGithub(preferencias)],
   );
 }
 
@@ -359,7 +359,25 @@ function cartaoRobo(preferencias) {
       el("span", { class: "fraco pequeno" }, "Deixe o endereço vazio para desligar.")));
 }
 
-function cartaoPrimeiroProprietario() {
+function cartaoNuvem(preferencias) {
+  const { nuvemConfigurada: ligada, nuvem, repositorioDados } = preferencias;
+  const fazer = (funcao, texto) => async () => { try { await funcao(); aviso(texto); } catch (erro) { aviso(erroDoPrograma(erro), true); } abrirTelaConfiguracoes(); };
+  const desligar = async () => {
+    if (await confirmarAcao({ titulo: "Desligar este computador do GitHub?", descricao: "Os funcionários continuam aqui, mas as mudanças não chegam mais aos outros computadores.", botao: "Desligar", perigo: true })) await fazer(window.loja.desligarNuvem, "Computador desligado do GitHub.")();
+  };
+  return el("section", { class: "cartao" },
+    el("div", { class: "cartao-titulo" }, "Loja e casa pelo GitHub", el("span", { class: `etiqueta ${ligada ? "ok" : "alerta"}` }, ligada ? "Ligado" : "Desligado")),
+    el("div", { class: "cartao-corpo" },
+      el("p", {}, "Funcionário cadastrado em um computador vale em todos os que estiverem ligados. Os relatórios do dia, enviados pelo computador do chatbot, aparecem na Área do dono de qualquer lugar."),
+      el("p", { class: "fraco pequeno" }, `Os dados ficam em ${repositorioDados}, um repositório privado do GitHub.`),
+      ligada && nuvem.erro ? el("p", { class: "mensagem alerta" }, nuvem.erro) : null,
+      el("div", { class: "linha-acoes" },
+        el("button", { type: "button", class: `botao ${ligada ? "botao-secundario" : "botao-principal"}`, onclick: () => ligarPeloGithub(preferencias) }, ligada ? "Trocar o token" : "Ligar pelo GitHub"),
+        ligada && nuvem.outroManda ? el("button", { type: "button", class: "botao botao-secundario", onclick: fazer(window.loja.assumirRelatorios, "Agora este computador envia os relatórios da loja.") }, "Enviar os relatórios por este computador") : null,
+        ligada ? el("button", { type: "button", class: "botao botao-perigo", onclick: desligar }, "Desligar") : null)));
+}
+
+function cartaoPrimeiroProprietario(preferencias) {
   const codigo = el("input", { class: "campo", type: "text", maxLength: 10, value: "001" });
   const nome = el("input", { class: "campo", type: "text", maxLength: 60, placeholder: "Ex.: Alencar" });
   const senha = el("input", { class: "campo", type: "password", autocomplete: "new-password" });
@@ -380,7 +398,7 @@ function cartaoPrimeiroProprietario() {
     }
   };
   return cartao("Cadastrar o primeiro proprietário",
-    el("p", {}, "O proprietário cadastra os funcionários (cada um com o seu código), decide quem pode dar desconto e cadastrar produtos, e configura o token do GitHub. Depois dá para cadastrar outros proprietários."),
+    el("p", {}, el("strong", {}, "Ainda não há ninguém cadastrado neste computador. "), "Escolha um código e uma senha: é com eles que você entra na Área do dono. O proprietário cadastra os funcionários (cada um com o seu código), decide quem pode dar desconto e cadastrar produtos, e configura o token do GitHub. Depois dá para cadastrar outros proprietários."),
     el("div", { class: "grade" },
       rotulo("Código", codigo, { classe: "c1", obrigatorio: true }),
       rotulo("Nome", nome, { classe: "c5", obrigatorio: true }),
@@ -388,7 +406,8 @@ function cartaoPrimeiroProprietario() {
       rotulo("Repita a senha", repetir, { classe: "c3", obrigatorio: true })),
     mensagem,
     el("div", { class: "linha-acoes" }, el("button", { type: "button", class: "botao botao-principal", onclick: criar }, icone("cadeado"), "Cadastrar proprietário"),
-      NO_TELEFONE ? null : el("button", { type: "button", class: "botao botao-secundario", onclick: usarChatbotDeOutro }, "A loja já usa em outro computador")));
+      NO_TELEFONE ? null : [el("button", { type: "button", class: "botao botao-secundario", onclick: () => ligarPeloGithub(preferencias) }, "Ligar à loja pelo GitHub"),
+        el("button", { type: "button", class: "botao botao-secundario", onclick: usarChatbotDeOutro }, "A loja já usa em outro computador")]));
 }
 
 async function editarFuncionario(usuario) {

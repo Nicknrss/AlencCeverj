@@ -27,7 +27,9 @@ Pontos combinados na conversa com o João. ✅ = feito · ❓ = falta decidir/te
 
 - [x] **Funcionários iguais em todos os computadores** (`funcionarios.js`): a lista fica no computador do chatbot; cada programa guarda uma cópia para funcionar sem rede.
 - [x] **Acesso de casa** para o dono e o suporte, pelo endereço `https://` da loja (passo a passo no README).
-- [ ] ❓ Escolher o domínio e criar o túnel no computador da loja.
+- [x] **GitHub como servidor, por enquanto** (`nuvem.js`): funcionários nos dois sentidos e relatórios para o dono, num repositório privado.
+- [x] **Primeiro uso**: sem proprietário, qualquer botão do início leva ao cadastro dele.
+- [ ] Mais tarde: domínio e túnel, para o dono e o suporte verem tudo ao vivo.
 - [x] **Procura versão nova a cada hora**, além de ao abrir.
 - [x] **Relatório diário das 00:00 às 23:59**: fecha sozinho à meia-noite e fica guardado no computador do chatbot (ou servidor), só para o dono (Área do dono > Dias fechados e painel web). O dinheiro conta no dia em que foi pago.
 - [x] **Funcionário com mais de uma função** (caixa, vendedor, galpão…).

@@ -28,6 +28,8 @@ const { Sincronizacao } = require("./sincronizacao.js");
 const { EscritaGithub } = require("./github.js");
 const { Seguranca } = require("./seguranca.js");
 const { CadastroDaLoja } = require("./funcionarios.js");
+const { Nuvem } = require("./nuvem.js");
+const { diaLocal } = require("./chatbot/src/relatorios.js");
 const { Orcamentos, paginaDoOrcamento } = require("./orcamentos.js");
 const { Preferencias } = require("./preferencias.js");
 const { Atualizacao } = require("./atualizacao.js");
@@ -54,6 +56,7 @@ let janela = null;
 let sincronizacao;
 let orcamentos;
 let seguranca;
+let nuvem;                // o GitHub como servidor dos funcionários e dos relatórios
 let cadastro;             // os mesmos funcionários em todos os computadores
 let preferencias;
 let escrita;
@@ -102,6 +105,7 @@ function iniciar() {
   );
   nativeTheme.themeSource = TEMA_ELECTRON[preferencias.obter().tema];
 
+  nuvem = new Nuvem({ repositorio: process.env.ALENC_REPOSITORIO_DADOS || configuracao.repositorioDados, obterToken: () => preferencias.token("tokenDados"), arquivoEnviados: path.join(pasta, "enviados-github.json"), apiBase: process.env.ALENC_API_DADOS || undefined, computador: os.hostname() });
   robo = new RoboWhatsapp({ obter: () => chatbot.ligacao() });
   chatbot = new Chatbot({
     pasta: path.join(pasta, "chatbot"),
@@ -110,6 +114,8 @@ function iniciar() {
     preferencias,
     aoMudar: () => atualizarPainel(),
     anexo: (req, res, url) => telefone.atender(req, res, url),
+    // os outros computadores da loja pedem a lista a este; ligado ao GitHub, ele repassa a de lá
+    funcionarios: (daqui) => ({ ler: () => (nuvem.ligada() ? nuvem.funcionarios() : daqui.ler()), salvar: (dados) => (nuvem.ligada() ? nuvem.salvarFuncionarios(dados) : daqui.salvar(dados)) }),
   });
   orcamentos = new Orcamentos(path.join(pasta, "orcamentos.json"));
   caixa = new Caixa({ orcamentos, robo, dividida: () => chatbot.estado().modo !== null, computador: os.hostname() });
@@ -122,10 +128,17 @@ function iniciar() {
   setInterval(() => caixa.sincronizar().catch(() => { /* rede ou chatbot fora do ar: tenta de novo */ }), 20000);
   seguranca = new Seguranca(path.join(pasta, "seguranca.json"));
   // funcionários iguais em todos os computadores. Quem saiu do cadastro, ou mudou de função, perde o acesso na hora.
-  cadastro = new CadastroDaLoja({ seguranca, robo, dividida: () => chatbot.estado().modo !== null, aoMudar: () => { if (aparelho) aparelho.conferirPessoa(); } });
+  cadastro = new CadastroDaLoja({
+    seguranca, dividida: () => nuvem.ligada() || chatbot.estado().modo !== null,
+    robo: { funcionarios: () => (nuvem.ligada() ? nuvem : robo).funcionarios(), salvarFuncionarios: (dados) => (nuvem.ligada() ? nuvem : robo).salvarFuncionarios(dados) },
+    aoMudar: () => { if (aparelho) aparelho.conferirPessoa(); },
+  });
   const buscarCadastro = () => cadastro.sincronizar().catch(() => { /* sem rede: vale a cópia daqui */ });
   setTimeout(buscarCadastro, 3000);
   setInterval(buscarCadastro, 20000);
+  // o dono vê os relatórios de casa: quem manda é o computador do chatbot, que tem os pedidos da loja toda
+  setInterval(enviarRelatorios, 5 * 60000);
+  setTimeout(enviarRelatorios, 20000);
   escrita = new EscritaGithub({ repositorio: REPOSITORIO, ramo: RAMO, obterToken: () => preferencias.token() });
   sincronizacao = new Sincronizacao({
     urlGit: URL_GIT,
@@ -138,7 +151,7 @@ function iniciar() {
   });
   atualizacao = new Atualizacao({ app, aoMudar: (estado) => avisarTela("atualizacao:mudou", estado) });
 
-  const partes = { seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, enviarFechamentos, cadastro };
+  const partes = { seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, enviarFechamentos, cadastro, nuvem };
   aparelho = criarPontes({ ...partes, imprimir: { lista: imprimirLista, orcamento: imprimirCupons } });
   telefone = new Telefone({
     arquivo: path.join(pasta, "telefones.json"), livros: livrosDeTelefone,
@@ -328,8 +341,10 @@ function ponte(canal, funcao) {
   ipcMain.handle(canal, (_evento, ...argumentos) => funcao(...argumentos));
 }
 
+const enviarRelatorios = () => (chatbot.robo && nuvem.ligada() ? nuvem.enviarRelatorios(robo, diaLocal(Date.now())).catch(() => { /* fica em nuvem.erro; tenta de novo */ }) : null);
+
 function preferenciasDaTela() {
-  return { ...preferencias.obter(), versaoPrograma: app.getVersion(), repositorio: REPOSITORIO, pastaPdfs: pastaDosPdfs() };
+  return { ...preferencias.obter(), repositorioDados: nuvem.repositorio, nuvem: { erro: nuvem.erro, outroManda: nuvem.outroManda }, versaoPrograma: app.getVersion(), repositorio: REPOSITORIO, pastaPdfs: pastaDosPdfs() };
 }
 
 function salvarPreferencias(mudancas) {
@@ -378,6 +393,19 @@ function registrarPontes() {
     await cadastro.sincronizar();
     return { ...salvas.robo, esperando };
   });
+
+  // funcionários e relatórios pelo GitHub
+  ponte("nuvem:ligar", async (token) => {
+    if (seguranca.temProprietario()) seguranca.exigir("proprietario");         // programa novo: os funcionários vêm de lá
+    const limpo = String(token || "").trim();
+    await nuvem.testar(limpo);
+    preferencias.definirToken(limpo, "tokenDados");
+    nuvem.esquecer();
+    await cadastro.sincronizar();
+    enviarRelatorios();
+  });
+  ponte("nuvem:desligar", () => { seguranca.exigir("proprietario"); preferencias.removerToken("tokenDados"); nuvem.esquecer(); });
+  ponte("nuvem:assumir", async () => { seguranca.exigir("proprietario"); nuvem.assumir(); await enviarRelatorios(); if (nuvem.erro) throw new Error(nuvem.erro); });
 
   // aba Chatbot
   ponte("chatbot:estado", () => estadoDoChatbot());

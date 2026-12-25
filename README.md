@@ -23,7 +23,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 
 ## ✨ O que o programa faz
 
-> Este texto descreve a versão **2.1.0**. A 2.0.0 ainda não tem caixa, galpão, chatbot, estoque, telefone nem acesso de casa.
+> Este texto descreve a versão **2.2.0**. A 2.0.0 ainda não tem caixa, galpão, chatbot, estoque, telefone nem acesso de casa.
 
 | Parte | Para quem | Resumo |
 |---|---|---|
@@ -35,7 +35,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 | 🗃️ **Estoque** | Chefia | Entradas, saídas, contagem e aviso de acabando |
 | 🏷️ **Produtos** | Proprietário e Administrativo | Cadastro, preços e códigos de barras |
 | 📱 **Telefone** | Todos | As mesmas telas e regras, liberadas por QR Code |
-| 🏠 **De casa** | Dono e suporte | O programa inteiro, de qualquer lugar, com os dados da loja |
+| 🏠 **De casa** | Dono e suporte | Funcionários e relatórios da loja, de qualquer lugar, pelo GitHub |
 
 <details open>
 <summary><b>Vendas</b></summary>
@@ -100,7 +100,7 @@ Funciona no Windows e no telefone. Os preços ficam aqui no GitHub e chegam a to
 - **Estoque** em fardos e unidades: entrada, saída, contagem, mínimo e histórico de quem lançou. Por enquanto não desconta nem bloqueia a venda.
 - **Produtos**: cadastrar, editar e excluir num rascunho; tudo vai para o GitHub de uma vez. Um cadastro aceita **vários códigos de barras**.
 - **Funcionários com mais de uma função**: a mesma pessoa pode ser caixa, vendedor e galpão. Abre tudo o que cada função abre, uma parte de cada vez, sem digitar a senha de novo.
-- **O mesmo cadastro em todos os computadores**: cadastrou, mudou ou apagou em um, vale nos outros em até 20 segundos, inclusive no de casa.
+- **O mesmo cadastro em todos os computadores**: cadastrou, mudou ou apagou em um, vale nos outros em até 1 minuto, inclusive no de casa.
 </details>
 
 <details open>
@@ -251,6 +251,30 @@ uma duzia amstel latao
 
 ## 🏠 Acessar de casa (dono e suporte)
 
+### Pelo GitHub (sem domínio e sem servidor)
+
+O GitHub guarda os funcionários e os relatórios num repositório **privado** só para isso (`Nicknrss/alencar-dados`). Este repositório aqui é público e nunca recebe esses dados.
+
+| De casa dá para | Só na loja, por enquanto |
+|---|---|
+| Cadastrar, mudar e apagar funcionários | Caixa, galpão e conversas do WhatsApp ao vivo |
+| Ver o relatório do dia, enviado a cada 5 minutos quando muda | Ver e mudar o estoque |
+| Ver os dias fechados e os fechamentos do caixa | Abrir a nota de um pedido |
+| Mudar produtos e preços | |
+
+**Em cada computador (o da loja e o de casa):**
+
+1. No GitHub, na conta dona do repositório: foto do perfil → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Em **Repository access**, escolha **Only select repositories** e marque só `alencar-dados`. Em **Permissions**, ponha **Contents: Read and write**.
+3. No programa, abra **Configurações** e clique em **Ligar pelo GitHub** (programa novo: **Ligar à loja pelo GitHub**). Cole o token.
+
+- Ligue primeiro o computador que já tem os funcionários. Os outros recebem a lista sozinhos.
+- Os relatórios saem do **computador do chatbot**. Ligue o chatbot só no computador da loja.
+- O token fica criptografado pelo Windows. Use um por computador: se um for perdido, apague só o dele no GitHub.
+- Se o repositório de dados ficar público, o programa se recusa a gravar.
+
+### Tudo ao vivo (precisa de um domínio)
+
 O computador do chatbot guarda os dados da loja. Com um endereço seguro (`https://`) apontando para ele, o dono e o suporte usam o programa ou o telefone de qualquer lugar: relatórios, caixa, galpão, estoque, conversas e funcionários.
 
 **Uma vez, no computador do chatbot** (ele precisa ficar ligado):
@@ -348,7 +372,7 @@ O botão **Salvar e testar** confere se o token grava de verdade (sem mudar nada
 ## 🔒 Segurança e privacidade
 
 - O programa já se chamou "Orçamentos"; a pasta dos dados continua com esse nome para não perder nada.
-- Senhas dos funcionários ficam nos computadores da loja (`%APPDATA%\Orçamentos\seguranca.json`) e no do chatbot, guardadas como hash *scrypt*. Nunca vão para o GitHub.
+- Senhas dos funcionários ficam nos computadores da loja (`%APPDATA%\Orçamentos\seguranca.json`) e, se ligado, no repositório **privado** de dados, sempre como hash *scrypt*. Nunca neste repositório público.
 - Fora da rede da loja, o programa só aceita endereço `https://`.
 - 5 tentativas erradas seguidas: espera de 30 segundos.
 - Orçamentos, clientes, pedidos e relatórios ficam nos computadores da loja (`%APPDATA%\Orçamentos`). Com o chatbot em uso, a fila da loja toda e os relatórios diários ficam no computador dele, ou no servidor da loja. **Nada disso vem para o GitHub.**
@@ -383,6 +407,7 @@ AlencCeverj/
 │  ├─ github.js                ← grava as alterações de produtos (API + token), num commit só
 │  ├─ seguranca.js             ← funcionários, funções/permissões e descontos
 │  ├─ funcionarios.js          ← o mesmo cadastro em todos os computadores
+│  ├─ nuvem.js                 ← funcionários e relatórios no repositório privado do GitHub
 │  ├─ orcamentos.js            ← orçamentos e pedidos de televendas + página do PDF
 │  ├─ cupom.js / pix.js        ← cupom térmico (nota e comanda) e Pix copia e cola
 │  ├─ impressao.js             ← envia o cupom direto para a impressora térmica

@@ -9,10 +9,11 @@ const cupom = require("./cupom.js");
 const { noLugar, eChefia, temCargo } = require("./seguranca.js");
 const { versaoDe } = require("./orcamentos.js");
 const { notaDoPedido, notaDoDia } = require("./chatbot/src/pdf.js");
+const { relatorioDoDia } = require("./chatbot/src/relatorios.js");
 
 // livros: { de(pessoa) → o caixa que ela usa neste aparelho, todos() → os deste computador }
 // imprimir: { lista(cupons, pix, opções), orcamento(o) }. No telefone não há impressão (telefone.js tira esses canais).
-function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, imprimir, enviarFechamentos, cadastro, telefone = false }) {
+function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, preferencias, robo, livros, imprimir, enviarFechamentos, cadastro, nuvem = null, telefone = false }) {
   const canais = {};
   const ponte = (canal, funcao) => { canais[canal] = funcao; };
   const { lista: imprimirLista, orcamento: imprimirCupons } = imprimir;
@@ -79,13 +80,20 @@ function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, pre
     pessoa = entrou({ ...quem, telas: [...quem.telas, "relatorio"], todas: quem.telas });
     return pessoa;
   });
+  // fora da loja, ligado só ao GitHub: lê o que o computador do chatbot mandou
+  const deLonge = () => Boolean(nuvem) && nuvem.ligada() && !caixa.dividida();
   const doDia = async (dia) => {
     precisaDaAba("relatorio");
+    if (deLonge()) {
+      const r = await nuvem.relatorio(String(dia));
+      return r ? { ...r, deLonge: true } : { ...relatorioDoDia(String(dia), { falha: "", daLoja: true, linhas: [] }), deLonge: true, enviado_em: null };
+    }
     return caixa.relatorio(String(dia));
   };
   // os dias que já fecharam (meia-noite), guardados no computador do chatbot ou no servidor
   ponte("relatorio:dias", async () => {
     precisaDaAba("relatorio");
+    if (deLonge()) return { falha: "", daLoja: true, dias: await nuvem.lista("dias") };
     if (!caixa.dividida()) return { falha: "", daLoja: false, dias: [] };
     try { return { falha: "", daLoja: true, dias: await robo.diasFechados() }; } catch (erro) { return { falha: erro.message, daLoja: true, dias: [] }; }
   });
@@ -183,7 +191,7 @@ function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, pre
   });
 
   // fechamentos de todos os caixas da loja: só o dono
-  const lerFechamento = async (uid) => livros.todos().flatMap((l) => l.listar()).find((f) => f.uid === uid) || robo.fechamento(String(uid));
+  const lerFechamento = async (uid) => livros.todos().flatMap((l) => l.listar()).find((f) => f.uid === uid) || (deLonge() ? nuvem : robo).fechamento(String(uid));
   ponte("fechamentos:listar", async () => {
     precisaDaAba("relatorio");
     const todos = new Map(livros.todos().flatMap((l) => l.listar()).map((f) => [f.uid, { uid: f.uid, numero: f.numero, em: f.em, quem: f.quem, computador: f.computador, vendas: f.resumo.vendas, total_centavos: f.resumo.total_centavos, diferenca_centavos: f.diferenca_centavos }]));
@@ -191,7 +199,8 @@ function criarPontes({ seguranca, sincronizacao, escrita, orcamentos, caixa, pre
     if (caixa.dividida()) {
       try { await enviarFechamentos(); for (const f of await robo.fechamentos()) todos.set(f.uid, f); } catch (erro) { falha = erro.message; }
     }
-    return { falha, daLoja: caixa.dividida(), fechamentos: [...todos.values()].sort((a, b) => b.em.localeCompare(a.em)) };
+    if (deLonge()) for (const f of await nuvem.lista("fechamentos")) todos.set(f.uid, f);
+    return { falha, daLoja: caixa.dividida() || deLonge(), fechamentos: [...todos.values()].sort((a, b) => b.em.localeCompare(a.em)) };
   });
   ponte("fechamentos:ler", (uid) => { precisaDaAba("relatorio"); return lerFechamento(uid); });
   ponte("fechamentos:imprimir", async (uid) => { precisaDaAba("relatorio"); return imprimirLista([cupom.cupomDoFechamento(await lerFechamento(uid), preferencias.obter())]); });

@@ -1,6 +1,6 @@
 // Os mesmos funcionários em todos os computadores da loja, e no de casa.
 //
-// - A lista que vale fica no servidor (o computador do chatbot, ou o servidor na internet). Cada programa guarda uma
+// - A lista que vale fica no servidor: o GitHub (nuvem.js), o computador do chatbot ou um servidor na internet. Cada programa guarda uma
 //   cópia no seguranca.json, para entrar e vender mesmo sem rede.
 // - Cadastrar, mudar e apagar precisam do servidor: assim ninguém fica com uma lista diferente.
 // - Na primeira ligação, junta: quem só existia neste computador entra na lista da loja. Código repetido de outra
@@ -13,7 +13,7 @@ const TENTATIVAS = 3;
 const igual = (a, b) => a.codigo === b.codigo && a.nome.trim().toLowerCase() === b.nome.trim().toLowerCase();
 
 class CadastroDaLoja {
-  // seguranca: a deste computador; dividida(): há servidor?; aoMudar(): a lista mudou por fora
+  // seguranca: a deste computador; robo: quem guarda a lista { funcionarios(), salvarFuncionarios() }; dividida(): há servidor?; aoMudar(): a lista mudou por fora
   constructor({ seguranca, robo, dividida, aoMudar = () => {} }) {
     Object.assign(this, { seguranca, robo, dividida, aoMudar });
     this.fila = Promise.resolve();
@@ -77,7 +77,7 @@ class CadastroDaLoja {
         if (servidor) quem.gravar(dados);
         return resultado;
       }
-      await this.buscar().catch((erro) => { throw new Error(`O cadastro fica no servidor da loja, e não consegui falar com ele. ${erro.message}`); });
+      await this.buscar().catch((erro) => { throw new Error(`O cadastro vale para a loja toda, e agora não consegui falar com o servidor. ${erro.message}`); });
       const antes = quem.ler();
       const { sessao } = quem;
       const resultado = funcao();

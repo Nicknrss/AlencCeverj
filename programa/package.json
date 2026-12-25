@@ -1,7 +1,7 @@
 {
   "name": "alencceverj-orcamentos",
   "productName": "Alencar Central",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Programa da loja (vendas, caixa, galpão e WhatsApp): lê produtos e preços do GitHub e funciona sem internet com a última cópia.",
   "author": "AlencCeverj",
   "main": "main.js",
@@ -34,6 +34,7 @@
       "github.js",
       "seguranca.js",
       "funcionarios.js",
+      "nuvem.js",
       "preferencias.js",
       "atualizacao.js",
       "cupom.js",

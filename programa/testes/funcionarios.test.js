@@ -83,7 +83,7 @@ test("sem o servidor: todos entram com a cópia, mas cadastrar avisa e não muda
   const certo = casa.ligacao;
   casa.ligacao = { ...certo, endereco: "http://127.0.0.1:9" };
   casa.seg.entrar({ codigo: "001", senha: "1234" });
-  await assert.rejects(casa.salvar({ nome: "Ana", cargos: ["Caixa"], senha: "ana1" }), /não consegui falar com ele/);
+  await assert.rejects(casa.salvar({ nome: "Ana", cargos: ["Caixa"], senha: "ana1" }), /não consegui falar com o servidor/);
   assert.deepEqual(casa.nomes(), ["001 Dono"]);
   casa.ligacao = certo;
   // dois cadastros ao mesmo tempo, em computadores diferentes: os dois ficam, com códigos diferentes

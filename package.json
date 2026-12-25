@@ -1,6 +1,6 @@
 {
   "name": "alencceverj",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Atalhos para rodar o programa a partir da pasta principal (o programa de verdade fica em programa/).",
   "private": true,
   "scripts": {

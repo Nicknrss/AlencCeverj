@@ -106,6 +106,33 @@ function usarChatbotDeOutro() {
   });
 }
 
+// Funcionários e relatórios iguais na loja e em casa, com o GitHub no lugar do servidor
+function ligarPeloGithub({ repositorioDados }) {
+  const token = el("input", { class: "campo", type: "password", autocomplete: "off", placeholder: "github_pat_…" });
+  abrirModal({
+    titulo: "Ligar pelo GitHub",
+    descricao: "Faça o mesmo em cada computador: no da loja e no de casa. Os dados ficam num repositório privado.",
+    corpo: el("div", { class: "formulario" },
+      el("ol", { class: "passos pequeno" },
+        el("li", {}, "No site do GitHub: foto do perfil → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token."),
+        el("li", {}, `Repository access: Only select repositories → ${repositorioDados}.`),
+        el("li", {}, "Permissions → Repository permissions → Contents: Read and write."),
+        el("li", {}, "Gere, copie o token e cole abaixo.")),
+      el("div", { class: "grade" }, rotulo("Token", token, { classe: "c6", obrigatorio: true }))),
+    acoes: [{ texto: "Cancelar" }, {
+      texto: "Ligar", principal: true, textoEsperando: "Ligando…",
+      aoClicar: async (modal) => {
+        const { temProprietario } = await window.loja.estadoAdmin();
+        if (temProprietario && !(await garantirAdmin({ permissao: "proprietario", motivo: "Só o proprietário liga este computador à loja." }))) return;
+        await window.loja.ligarNuvem(token.value);
+        modal.fechar();
+        aviso("Ligado. Os funcionários são os mesmos em todos os computadores ligados.");
+        if (telaAtual === "configuracoes") abrirTelaConfiguracoes();
+      },
+    }],
+  });
+}
+
 window.loja.aoMudarChatbot(mostrarEstadoChatbot);
 new ResizeObserver(informarAreaChatbot).observe(document.getElementById("chatbot-area"));
 window.addEventListener("resize", informarAreaChatbot);
