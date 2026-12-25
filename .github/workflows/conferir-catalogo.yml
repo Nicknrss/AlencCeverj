@@ -46,6 +46,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: Instalar o que os testes usam
+        working-directory: programa
+        run: npm ci --ignore-scripts
+
       - name: Testes do programa
         working-directory: programa
         run: node --test "testes/*.test.js"
