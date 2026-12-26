@@ -29,6 +29,10 @@ Pontos combinados na conversa com o João. ✅ = feito · ❓ = falta decidir/te
 - [x] **Acesso de casa** para o dono e o suporte, pelo endereço `https://` da loja (passo a passo no README).
 - [x] **GitHub como servidor, por enquanto** (`nuvem.js`): funcionários nos dois sentidos e relatórios para o dono, num repositório privado.
 - [x] **Primeiro uso**: sem proprietário, qualquer botão do início leva ao cadastro dele.
+- [x] **2.2.0 publicada** em 25/12/2026. O primeiro computador já está ligado ao repositório de dados.
+- [ ] Computador da loja: atualizar para a 2.2.0, ligar pelo GitHub com um token próprio e ligar o chatbot só nele.
+- [ ] Conferir se os relatórios da loja chegam e se um funcionário novo aparece nos dois lados.
+- [ ] Deixar mais claro qual quadro do GitHub é qual em Configurações: o de produtos e o de loja e casa se confundem.
 - [ ] Mais tarde: domínio e túnel, para o dono e o suporte verem tudo ao vivo.
 - [x] **Procura versão nova a cada hora**, além de ao abrir.
 - [x] **Relatório diário das 00:00 às 23:59**: fecha sozinho à meia-noite e fica guardado no computador do chatbot (ou servidor), só para o dono (Área do dono > Dias fechados e painel web). O dinheiro conta no dia em que foi pago.
